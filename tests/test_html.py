@@ -187,6 +187,25 @@ class IndexHtmlTest(unittest.TestCase):
         self.assertIn("pywebview.api.api_set_favorite(entryId, favorite)", source)
         self.assertIn('button.setAttribute("aria-pressed"', source)
 
+    def test_filters_session_to_favorite_images(self):
+        source = (
+            Path(__file__).parents[1] / "src" / "html" / "index.html"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('id="favorites-filter-button"', source)
+        self.assertIn("function toggleFavoritesFilter()", source)
+        self.assertIn("function applyFavoritesFilter()", source)
+        self.assertIn('card.classList.add("favorite-filter-visible")', source)
+        self.assertIn('card.classList.toggle("favorite-filter-visible", isFavorite)', source)
+        self.assertIn('card.classList.remove("favorite-filter-visible")', source)
+        self.assertIn('!card.classList.contains("favorite-filter-visible")', source)
+
+        clear_source = source[
+            source.index("function clearContents()"):
+            source.index("function setSessionName(name)")
+        ]
+        self.assertIn("setFavoritesFilter(false);", clear_source)
+
     def test_displays_modals_above_favorite_buttons(self):
         source = (
             Path(__file__).parents[1] / "src" / "html" / "css" / "style.css"
