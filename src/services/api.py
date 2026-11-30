@@ -68,17 +68,29 @@ class Api:
     def api_save_image(self, entry_id: int):
         return self.index_service.api_save_image(entry_id)
 
+    def api_save_input_image(self, entry_id: int, image_index: int) -> dict:
+        return self.index_service.api_save_input_image(entry_id, image_index)
+
     def api_export_session_images(self, target: str) -> dict:
         return self.index_service.api_export_session_images(target)
 
     def api_copy_image(self, entry_id: int) -> dict:
         return self.index_service.api_copy_image(entry_id)
 
+    def api_copy_input_image(self, entry_id: int, image_index: int) -> dict:
+        return self.index_service.api_copy_input_image(entry_id, image_index)
+
     def api_get_image_base64(self, entry_id: int) -> str:
         return self.index_service.api_get_image_base64(entry_id)
 
     def api_get_input_image_base64(self, entry_id: int, image_index: int = 0) -> str:
         return self.index_service.api_get_input_image_base64(entry_id, image_index)
+
+    def api_prepare_input_image(self, entry_id: int, image_index: int) -> dict:
+        return self.index_service.api_prepare_input_image(entry_id, image_index)
+
+    def api_get_input_image_info(self, entry_id: int, image_index: int) -> dict:
+        return self.index_service.api_get_input_image_info(entry_id, image_index)
 
     def api_get_image_info(self, entry_id: int) -> dict:
         return self.index_service.api_get_image_info(entry_id)

@@ -172,6 +172,28 @@
         </div>
     </div>
 </div>
+<!-- 添付画像情報モーダル -->
+<div id="input-image-info-modal" class="modal-background">
+    <div class="info-modal-content">
+        <div class="info-modal-header">
+            <span id="input-image-info-modal-close-button" class="close">&times;</span>
+        </div>
+        <div class="info-modal-body">
+            <p class="image-info-modal-title">添付画像情報</p>
+            <table>
+                <tr><td>元ファイル名</td><td><span id="input-image-info-filename"></span></td></tr>
+                <tr><td>形式</td><td><span id="input-image-info-mime-type"></span></td></tr>
+                <tr><td>解像度</td><td><span id="input-image-info-size"></span></td></tr>
+                <tr><td>元の解像度</td><td><span id="input-image-info-original-size"></span></td></tr>
+                <tr><td>ファイルサイズ</td><td><span id="input-image-info-file-size"></span></td></tr>
+                <tr><td>元のファイルサイズ</td><td><span id="input-image-info-original-file-size"></span></td></tr>
+                <tr><td>自動縮小</td><td><span id="input-image-info-resized"></span></td></tr>
+                <tr><td>編集範囲</td><td><span id="input-image-info-mask"></span></td></tr>
+                <tr><td>ファイル</td><td><span id="input-image-info-available"></span></td></tr>
+            </table>
+        </div>
+    </div>
+</div>
 <!-- セッション画像一括保存モーダル -->
 <div id="session-export-modal" class="modal-background">
     <div class="session-export-modal-content" role="dialog" aria-modal="true" aria-labelledby="session-export-modal-title">
@@ -242,6 +264,7 @@ document.addEventListener("DOMContentLoaded", function() {
     initImageModal();
     initImageMaskEditor();
     initImageInfoModal();
+    initInputImageInfoModal();
     initSessionExportModal();
     initInputImageHandlers();
 });
@@ -366,7 +389,7 @@ function hideImageModal() {
     resetImageModalView();
 }
 
-function showImageModal(src, entryId, imageKind) {
+function showImageModal(src, entryId, imageKind, imageIndex = null) {
     const modal = document.getElementById("image-modal");
     const modalImg = document.getElementById("image-modal-img");
     resetImageModalView();
@@ -377,6 +400,12 @@ function showImageModal(src, entryId, imageKind) {
     }
     else {
         modalImg.dataset.entryId = entryId;
+    }
+    if (imageIndex === null || imageIndex === undefined) {
+        delete modalImg.dataset.imageIndex;
+    }
+    else {
+        modalImg.dataset.imageIndex = imageIndex;
     }
     modal.style.display = "block";
 }
@@ -834,6 +863,17 @@ function initImageInfoModal() {
     });
 }
 
+function initInputImageInfoModal() {
+    const modal = document.getElementById("input-image-info-modal");
+    document.getElementById("input-image-info-modal-close-button")
+        .addEventListener("click", hideInputImageInfoModal);
+    document.addEventListener("keydown", function(event) {
+        if (event.key === "Escape" && modal.style.display === "block") {
+            hideInputImageInfoModal();
+        }
+    });
+}
+
 // コンポーネント初期化
 async function initComponents() {
     const [info, config] = await Promise.all([
@@ -1242,7 +1282,16 @@ function handleContextMenu(event) {
     const target = event.target;
 
     if (target.tagName !== "IMG") return;
-    if (target.dataset.kind === "input" || target.classList.contains("input-reference-image")) return;
+    const isInputImage = target.dataset.kind === "input"
+        || target.classList.contains("input-reference-image");
+    if (isInputImage) {
+        const entryId = parseInt(target.dataset.entryId);
+        const imageIndex = parseInt(target.dataset.imageIndex);
+        if (Number.isInteger(entryId) && Number.isInteger(imageIndex)) {
+            showInputImageContextMenu(event, entryId, imageIndex);
+        }
+        return;
+    }
     const inModal = Boolean(target.closest("#image-modal"));
     const entryId = parseInt(target.dataset.entryId);
     const cardImage = document.querySelector(`#card-${entryId} > .image > img`);
@@ -1392,6 +1441,50 @@ function handleContextMenu(event) {
     }, { once: true });
 }
 
+function showInputImageContextMenu(event, entryId, imageIndex) {
+    event.preventDefault();
+
+    const existingMenu = document.querySelector(".contextmenu");
+    if (existingMenu) existingMenu.remove();
+
+    const menu = document.createElement("div");
+    menu.className = "contextmenu";
+    menu.style.visibility = "hidden";
+    menu.innerHTML = `
+        <button id="copy-input-image"><i class="fa-regular fa-copy"></i>　画像をコピー</button><br>
+        <button id="save-input-image"><i class="fa-regular fa-floppy-disk"></i>　名前を付けて保存</button><br>
+        <hr class="contextmenu-separator">
+        <button id="reuse-input-image"><i class="fa-regular fa-image"></i>　入力画像として再利用</button><br>
+        <button id="input-image-info"><i class="fa-solid fa-circle-info"></i>　画像情報</button><br>`;
+    document.body.appendChild(menu);
+
+    const menuWidth = menu.offsetWidth;
+    const menuHeight = menu.offsetHeight;
+    menu.style.left = `${Math.min(event.pageX, window.innerWidth - menuWidth - 10)}px`;
+    menu.style.top = `${Math.min(event.pageY, window.innerHeight - menuHeight - 10)}px`;
+    menu.style.visibility = "visible";
+
+    const runCommand = callback => {
+        if (document.body.contains(menu)) menu.remove();
+        setTimeout(callback, 100);
+    };
+    document.getElementById("copy-input-image").addEventListener("click", function() {
+        runCommand(() => copyInputImage(entryId, imageIndex));
+    });
+    document.getElementById("save-input-image").addEventListener("click", function() {
+        runCommand(() => saveInputImage(entryId, imageIndex));
+    });
+    document.getElementById("reuse-input-image").addEventListener("click", function() {
+        runCommand(() => reuseInputImage(entryId, imageIndex));
+    });
+    document.getElementById("input-image-info").addEventListener("click", function() {
+        runCommand(() => showInputImageInfoModal(entryId, imageIndex));
+    });
+    document.addEventListener("click", function() {
+        if (document.body.contains(menu)) menu.remove();
+    }, { once: true });
+}
+
 // 生成済み画像を参照画像として設定し、プロンプト入力欄で編集を始める
 async function prepareImageEdit(entryId) {
     const result = await pywebview.api.api_prepare_image_edit(entryId);
@@ -1536,7 +1629,8 @@ function addCard(id, prompt, inputImages = []) {
                     showImageModal(
                         "data:" + (inputImage.mime_type || "image/png") + ";base64," + imageBase64,
                         parseInt(this.dataset.entryId),
-                        "input"
+                        "input",
+                        parseInt(this.dataset.imageIndex)
                     );
                 }
             });
@@ -1851,6 +1945,45 @@ async function copyImage(cardId) {
     }
 }
 
+async function copyInputImage(entryId, imageIndex) {
+    const result = await pywebview.api.api_copy_input_image(entryId, imageIndex);
+    if (result.success) {
+        showToast("添付画像をクリップボードにコピーしました");
+    }
+    else {
+        alert(result.error_info || "添付画像をコピーできませんでした。");
+    }
+}
+
+async function saveInputImage(entryId, imageIndex) {
+    const result = await pywebview.api.api_save_input_image(entryId, imageIndex);
+    if (result.canceled) return;
+    if (result.success) {
+        showToast("添付画像を保存しました");
+    }
+    else {
+        alert(result.error_info || "添付画像を保存できませんでした。");
+    }
+}
+
+async function reuseInputImage(entryId, imageIndex) {
+    if (pendingInputImages.length >= MAX_INPUT_IMAGES) {
+        alert(`入力画像は最大${MAX_INPUT_IMAGES}枚までです。`);
+        return;
+    }
+
+    const result = await pywebview.api.api_prepare_input_image(entryId, imageIndex);
+    if (!result.success) {
+        alert(result.error_info || "添付画像を再利用できませんでした。");
+        return;
+    }
+
+    pendingInputImages.push(result);
+    renderInputImagePreviews();
+    document.getElementById("prompt").focus();
+    showToast("添付画像を入力画像に追加しました");
+}
+
 // 一時的な通知を表示する
 function showToast(message) {
     const toast = document.createElement("div");
@@ -1986,6 +2119,51 @@ function hideImageInfoModal() {
     if (modal) {
         modal.style.display = "none";
     }
+}
+
+function formatFileSize(sizeBytes) {
+    const bytes = Number(sizeBytes);
+    if (!Number.isFinite(bytes) || bytes < 0) return "記録なし";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function showInputImageInfoModal(entryId, imageIndex) {
+    const info = await pywebview.api.api_get_input_image_info(entryId, imageIndex);
+    if (!info.success) {
+        alert(info.error_info || "添付画像の情報を取得できませんでした。");
+        return;
+    }
+
+    if (document.getElementById("image-modal").style.display === "block") {
+        hideImageModal();
+    }
+
+    document.getElementById("input-image-info-filename").textContent =
+        info.original_name || info.filename || "-";
+    document.getElementById("input-image-info-mime-type").textContent = info.mime_type || "-";
+    document.getElementById("input-image-info-size").textContent =
+        info.width && info.height ? `${info.width} × ${info.height}` : "記録なし";
+    document.getElementById("input-image-info-original-size").textContent =
+        info.original_width && info.original_height
+            ? `${info.original_width} × ${info.original_height}`
+            : "記録なし";
+    document.getElementById("input-image-info-file-size").textContent =
+        formatFileSize(info.size_bytes);
+    document.getElementById("input-image-info-original-file-size").textContent =
+        formatFileSize(info.original_size_bytes);
+    document.getElementById("input-image-info-resized").textContent =
+        info.resized === true ? "あり" : info.resized === false ? "なし" : "記録なし";
+    document.getElementById("input-image-info-mask").textContent =
+        info.has_mask === true ? "あり" : info.has_mask === false ? "なし" : "記録なし";
+    document.getElementById("input-image-info-available").textContent =
+        info.file_available ? "利用可能" : "見つかりません";
+    document.getElementById("input-image-info-modal").style.display = "block";
+}
+
+function hideInputImageInfoModal() {
+    document.getElementById("input-image-info-modal").style.display = "none";
 }
 
 // セッション名変更ダイアログを開く

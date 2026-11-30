@@ -456,6 +456,8 @@ class IndexService:
     def get_stored_input_image_path(self, filename: str) -> str:
         if not filename:
             return ""
+        if os.path.basename(filename) != filename:
+            return ""
         input_path = os.path.join(INPUT_IMAGE_DIR, filename)
         if os.path.exists(input_path):
             return input_path
@@ -465,6 +467,18 @@ class IndexService:
         if os.path.exists(legacy_path):
             return legacy_path
         return input_path
+
+    def get_session_input_image(self, entry_id: int, image_index: int) -> dict | None:
+        session = self.session_manager.get_current_session()
+        entry = session.find_entry(entry_id) if session else None
+        if (
+            entry is None
+            or not isinstance(image_index, int)
+            or isinstance(image_index, bool)
+            or not 0 <= image_index < len(entry.input_images)
+        ):
+            return None
+        return entry.input_images[image_index]
 
     def add_input_image_previews(self, entry_dict: dict):
         for input_image in entry_dict.get("input_images", []):
@@ -478,6 +492,8 @@ class IndexService:
 
     def remove_managed_file(self, filename: str, directory: str = IMAGE_DIR):
         if not filename:
+            return
+        if os.path.basename(filename) != filename:
             return
         file_path = os.path.join(directory, filename)
         if os.path.exists(file_path):
@@ -839,6 +855,43 @@ class IndexService:
             src_path = os.path.join(IMAGE_DIR, entry.image_filename)
             shutil.copy2(src_path, dst_path)
 
+    def api_save_input_image(self, entry_id: int, image_index: int) -> dict:
+        input_image = self.get_session_input_image(entry_id, image_index)
+        if input_image is None:
+            return {
+                "success": False,
+                "canceled": False,
+                "error_info": "保存する添付画像が見つかりません。",
+            }
+
+        input_filename = input_image.get("filename", "")
+        source_path = self.get_stored_input_image_path(input_filename)
+        if not input_filename or not os.path.isfile(source_path):
+            return {
+                "success": False,
+                "canceled": False,
+                "error_info": "添付画像ファイルが見つかりません。",
+            }
+
+        export_filename = os.path.basename(
+            input_image.get("original_name") or input_filename
+        )
+        if not os.path.splitext(export_filename)[1]:
+            export_filename += os.path.splitext(input_filename)[1]
+        destination_path = self.window.open_file_dialog(export_filename)
+        if not destination_path:
+            return {"success": False, "canceled": True, "error_info": ""}
+
+        try:
+            shutil.copy2(source_path, destination_path)
+            return {"success": True, "canceled": False, "error_info": ""}
+        except (OSError, ValueError) as error:
+            return {
+                "success": False,
+                "canceled": False,
+                "error_info": f"添付画像を保存できませんでした。\n{error}",
+            }
+
     @staticmethod
     def create_unique_export_path(directory: str, filename: str) -> str:
         destination_path = os.path.join(directory, filename)
@@ -968,6 +1021,25 @@ class IndexService:
                 "error_info": f"画像をクリップボードにコピーできませんでした。\n{e}",
             }
 
+    def api_copy_input_image(self, entry_id: int, image_index: int) -> dict:
+        input_image = self.get_session_input_image(entry_id, image_index)
+        if input_image is None:
+            return {"success": False, "error_info": "コピーする添付画像が見つかりません。"}
+
+        input_filename = input_image.get("filename", "")
+        image_path = self.get_stored_input_image_path(input_filename)
+        if not input_filename or not os.path.isfile(image_path):
+            return {"success": False, "error_info": "添付画像ファイルが見つかりません。"}
+
+        try:
+            copy_image_to_clipboard(image_path)
+            return {"success": True}
+        except Exception as error:
+            return {
+                "success": False,
+                "error_info": f"添付画像をクリップボードにコピーできませんでした。\n{error}",
+            }
+
     def api_get_image_base64(self, entry_id: int) -> str:
         session = self.session_manager.get_current_session()
         entry = session.find_entry(entry_id)
@@ -980,16 +1052,58 @@ class IndexService:
             return ""
 
     def api_get_input_image_base64(self, entry_id: int, image_index: int = 0) -> str:
-        session = self.session_manager.get_current_session()
-        entry = session.find_entry(entry_id)
-        if entry is None or not 0 <= image_index < len(entry.input_images):
+        input_image = self.get_session_input_image(entry_id, image_index)
+        if input_image is None:
             return ""
-        input_filename = entry.input_images[image_index].get("filename", "")
+        input_filename = input_image.get("filename", "")
         input_path = self.get_stored_input_image_path(input_filename)
         if not input_filename or not os.path.exists(input_path):
             return ""
         with open(input_path, "rb") as image_file:
             return base64.b64encode(image_file.read()).decode("utf-8")
+
+    def api_prepare_input_image(self, entry_id: int, image_index: int) -> dict:
+        try:
+            input_image = self.get_session_input_image(entry_id, image_index)
+            if input_image is None:
+                return {
+                    "success": False,
+                    "error_info": "再利用する添付画像が見つかりません。",
+                }
+
+            input_filename = input_image.get("filename", "")
+            image_path = self.get_stored_input_image_path(input_filename)
+            if not input_filename or not os.path.isfile(image_path):
+                return {
+                    "success": False,
+                    "error_info": "添付画像ファイルが見つかりません。",
+                }
+
+            with open(image_path, "rb") as image_file:
+                image_base64 = base64.b64encode(image_file.read()).decode("ascii")
+            return self.register_input_image({
+                "filename": input_image.get("original_name") or input_filename,
+                "source": input_image.get("source", "clipboard"),
+                "mime_type": input_image.get("mime_type", "image/png"),
+                "image_base64": image_base64,
+            })
+        except Exception as error:
+            return {"success": False, "error_info": str(error)}
+
+    def api_get_input_image_info(self, entry_id: int, image_index: int) -> dict:
+        input_image = self.get_session_input_image(entry_id, image_index)
+        if input_image is None:
+            return {
+                "success": False,
+                "error_info": "情報を表示する添付画像が見つかりません。",
+            }
+
+        info = dict(input_image)
+        info["success"] = True
+        info["file_available"] = os.path.isfile(
+            self.get_stored_input_image_path(input_image.get("filename", ""))
+        )
+        return info
 
     def api_get_image_info(self, entry_id: int) -> dict:
         session = self.session_manager.get_current_session()
