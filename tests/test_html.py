@@ -158,6 +158,28 @@ class IndexHtmlTest(unittest.TestCase):
         self.assertEqual(command_positions, sorted(command_positions))
         self.assertEqual(menu_source.count('class="contextmenu-separator"'), 2)
 
+    def test_supports_session_input_image_context_menu(self):
+        source = (
+            Path(__file__).parents[1] / "src" / "html" / "index.html"
+        ).read_text(encoding="utf-8")
+        parser = _IdCollector()
+        parser.feed(source)
+
+        for command_id in (
+            "copy-input-image",
+            "save-input-image",
+            "reuse-input-image",
+            "input-image-info",
+        ):
+            self.assertIn(f'id="{command_id}"', source)
+        self.assertIn("showInputImageContextMenu(event, entryId, imageIndex)", source)
+        self.assertIn("pywebview.api.api_copy_input_image(entryId, imageIndex)", source)
+        self.assertIn("pywebview.api.api_save_input_image(entryId, imageIndex)", source)
+        self.assertIn("pywebview.api.api_prepare_input_image(entryId, imageIndex)", source)
+        self.assertIn("pywebview.api.api_get_input_image_info(entryId, imageIndex)", source)
+        self.assertIn("pendingInputImages.push(result)", source)
+        self.assertIn("input-image-info-modal", parser.ids)
+
     def test_supports_zooming_modal_images(self):
         source = (
             Path(__file__).parents[1] / "src" / "html" / "index.html"
@@ -186,6 +208,25 @@ class IndexHtmlTest(unittest.TestCase):
         self.assertIn("updateFavoriteButton(favoriteButton, Boolean(entry.favorite))", source)
         self.assertIn("pywebview.api.api_set_favorite(entryId, favorite)", source)
         self.assertIn('button.setAttribute("aria-pressed"', source)
+
+    def test_filters_session_to_favorite_images(self):
+        source = (
+            Path(__file__).parents[1] / "src" / "html" / "index.html"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('id="favorites-filter-button"', source)
+        self.assertIn("function toggleFavoritesFilter()", source)
+        self.assertIn("function applyFavoritesFilter()", source)
+        self.assertIn('card.classList.add("favorite-filter-visible")', source)
+        self.assertIn('card.classList.toggle("favorite-filter-visible", isFavorite)', source)
+        self.assertIn('card.classList.remove("favorite-filter-visible")', source)
+        self.assertIn('!card.classList.contains("favorite-filter-visible")', source)
+
+        clear_source = source[
+            source.index("function clearContents()"):
+            source.index("function setSessionName(name)")
+        ]
+        self.assertIn("setFavoritesFilter(false);", clear_source)
 
     def test_displays_modals_above_favorite_buttons(self):
         source = (

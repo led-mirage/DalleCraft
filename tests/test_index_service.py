@@ -316,6 +316,117 @@ class IndexServiceTest(unittest.TestCase):
         self.assertTrue(result["success"])
         copy_image.assert_called_once_with(str(image_path))
 
+    @patch("services.index_service.copy_image_to_clipboard")
+    def test_copies_session_input_image_to_clipboard(self, copy_image):
+        config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        session_manager = SessionManager()
+        session = session_manager.create_new_session()
+        entry = SessionEntry(
+            "prompt", "", "openai", "gpt-image-2.5-flare", "1024x1024",
+            "high", True, 1.0, "generated.png", "generated_thumbnail.png",
+            input_images=[{"filename": "input.png", "original_name": "source.png"}],
+        )
+        session.add_entry(entry)
+        service = self.create_service(config, session_manager)
+
+        with tempfile.TemporaryDirectory() as input_dir:
+            image_path = Path(input_dir) / "input.png"
+            image_path.write_bytes(b"image")
+            with patch("services.index_service.INPUT_IMAGE_DIR", input_dir):
+                result = service.api_copy_input_image(entry.id, 0)
+
+        self.assertTrue(result["success"])
+        copy_image.assert_called_once_with(str(image_path))
+
+    def test_saves_session_input_image_with_original_name(self):
+        config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        session_manager = SessionManager()
+        session = session_manager.create_new_session()
+        entry = SessionEntry(
+            "prompt", "", "openai", "gpt-image-2.5-flare", "1024x1024",
+            "high", True, 1.0, "generated.png", "generated_thumbnail.png",
+            input_images=[{"filename": "input.png", "original_name": "source.png"}],
+        )
+        session.add_entry(entry)
+
+        with tempfile.TemporaryDirectory() as input_dir, tempfile.TemporaryDirectory() as output_dir:
+            source_path = Path(input_dir) / "input.png"
+            destination_path = Path(output_dir) / "saved.png"
+            source_path.write_bytes(b"image")
+            window = Mock()
+            window.open_file_dialog.return_value = str(destination_path)
+            service = IndexService(window, config, session_manager)
+            self.addCleanup(service.close)
+
+            with patch("services.index_service.INPUT_IMAGE_DIR", input_dir):
+                result = service.api_save_input_image(entry.id, 0)
+
+            self.assertTrue(result["success"])
+            self.assertEqual(b"image", destination_path.read_bytes())
+        window.open_file_dialog.assert_called_once_with("source.png")
+
+    def test_prepares_session_input_image_for_reuse(self):
+        config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        session_manager = SessionManager()
+        session = session_manager.create_new_session()
+        entry = SessionEntry(
+            "prompt", "", "openai", "gpt-image-2.5-flare", "1024x1024",
+            "high", True, 1.0, "generated.png", "generated_thumbnail.png",
+            input_images=[{
+                "filename": "input.png",
+                "original_name": "source.png",
+                "source": "drop",
+                "mime_type": "image/png",
+            }],
+        )
+        session.add_entry(entry)
+        service = self.create_service(config, session_manager)
+
+        with tempfile.TemporaryDirectory() as input_dir:
+            (Path(input_dir) / "input.png").write_bytes(
+                base64.b64decode(self.create_png_base64())
+            )
+            with patch("services.index_service.INPUT_IMAGE_DIR", input_dir):
+                result = service.api_prepare_input_image(entry.id, 0)
+
+        self.assertTrue(result["success"])
+        self.assertEqual("source.png", result["filename"])
+        self.assertEqual("drop", result["source"])
+        self.assertIn(result["input_image_id"], service._pending_input_images)
+
+    def test_returns_session_input_image_info(self):
+        config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        session_manager = SessionManager()
+        session = session_manager.create_new_session()
+        input_image = {
+            "filename": "input.png",
+            "original_name": "source.png",
+            "mime_type": "image/png",
+            "width": 1024,
+            "height": 768,
+            "size_bytes": 12345,
+            "resized": False,
+            "has_mask": True,
+        }
+        entry = SessionEntry(
+            "prompt", "", "openai", "gpt-image-2.5-flare", "1024x1024",
+            "high", True, 1.0, "generated.png", "generated_thumbnail.png",
+            input_images=[input_image],
+        )
+        session.add_entry(entry)
+        service = self.create_service(config, session_manager)
+
+        with tempfile.TemporaryDirectory() as input_dir:
+            (Path(input_dir) / "input.png").write_bytes(b"image")
+            with patch("services.index_service.INPUT_IMAGE_DIR", input_dir):
+                result = service.api_get_input_image_info(entry.id, 0)
+
+        self.assertTrue(result["success"])
+        self.assertTrue(result["file_available"])
+        self.assertEqual("source.png", result["original_name"])
+        self.assertEqual(1024, result["width"])
+        self.assertTrue(result["has_mask"])
+
     def test_rejects_non_image_input(self):
         config = Config(Path(__file__).resolve().parents[1] / "config.json")
         service = self.create_service(config)
