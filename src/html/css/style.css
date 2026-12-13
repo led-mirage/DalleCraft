@@ -673,10 +673,18 @@ pre {
     overflow: hidden;
 }
 
-.image-modal-content {
-    display: block;
+.image-modal-stage {
+    position: relative;
+    display: inline-block;
     max-width: 90%;
     max-height: 90%;
+    line-height: 0;
+}
+
+.image-modal-content {
+    display: block;
+    max-width: 100%;
+    max-height: 90vh;
     transform-origin: center center;
     user-select: none;
     -webkit-user-drag: none;
@@ -700,6 +708,58 @@ pre {
     font-weight: bold;
     cursor: pointer;
     z-index: 2;
+}
+
+.image-modal-nav {
+    position: absolute;
+    z-index: 3;
+    width: 2.35rem;
+    height: 5rem;
+    padding: 0;
+    transform: translate(-50%, -50%);
+    border: 0;
+    border-radius: 0.35rem;
+    background-color: rgba(0, 0, 0, 0.55);
+    color: #f1f1f1;
+    cursor: pointer;
+    line-height: 1;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.image-modal-nav::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0.8rem;
+    height: 0.8rem;
+    border-top: 2px solid #f1f1f1;
+    border-left: 2px solid #f1f1f1;
+}
+
+.image-modal-nav-prev::before {
+    transform: translate(-35%, -50%) rotate(-45deg);
+}
+
+.image-modal-nav-next::before {
+    transform: translate(-65%, -50%) rotate(135deg);
+}
+
+.image-modal-nav.is-visible:not([hidden]),
+.image-modal-nav:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.image-modal-nav:hover,
+.image-modal-nav:focus-visible {
+    background-color: rgba(0, 0, 0, 0.8);
+}
+
+.image-modal-nav[hidden] {
+    display: none;
 }
 
 .image-modal-help {

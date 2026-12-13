@@ -191,6 +191,27 @@ class IndexHtmlTest(unittest.TestCase):
         self.assertIn('modalImg.addEventListener("dblclick"', source)
         self.assertIn("function clampImageModalPosition()", source)
 
+    def test_navigates_between_generated_images_in_modal(self):
+        source = (
+            Path(__file__).parents[1] / "src" / "html" / "index.html"
+        ).read_text(encoding="utf-8")
+        parser = _IdCollector()
+        parser.feed(source)
+
+        self.assertIn("image-modal-prev", parser.ids)
+        self.assertIn("image-modal-next", parser.ids)
+        self.assertIn("function getImageModalNavigationItems()", source)
+        self.assertIn("async function navigateImageModal(direction)", source)
+        self.assertIn("updateImageModalNavigation();", source)
+        self.assertIn('modalImg.dataset.kind !== "output"', source)
+        self.assertIn("function updateImageModalNavigationHover(", source)
+        self.assertIn("function updateImageModalNavigationGeometry()", source)
+        self.assertIn("modalImg.getBoundingClientRect()", source)
+        self.assertIn('event.key === "ArrowLeft"', source)
+        self.assertIn('event.key === "ArrowRight"', source)
+        self.assertIn("images.length <= 1", source)
+        self.assertIn("% images.length", source)
+
     def test_regenerates_with_the_original_entry(self):
         source = (
             Path(__file__).parents[1] / "src" / "html" / "index.html"
