@@ -111,7 +111,13 @@
 <div id="image-modal" class="modal-background">
     <span class="image-modal-close">&times;</span>
     <div id="image-modal-viewport" class="image-modal-viewport">
-        <img class="image-modal-content" id="image-modal-img" draggable="false">
+        <div class="image-modal-stage">
+            <img class="image-modal-content" id="image-modal-img" draggable="false">
+        </div>
+        <button id="image-modal-prev" class="image-modal-nav image-modal-nav-prev" type="button"
+                aria-label="前の画像を表示" title="前の画像" hidden></button>
+        <button id="image-modal-next" class="image-modal-nav image-modal-nav-next" type="button"
+                aria-label="次の画像を表示" title="次の画像" hidden></button>
     </div>
     <div class="image-modal-help">ホイール: ズーム　ドラッグ: 移動　ダブルクリック: リセット</div>
 </div>
@@ -235,6 +241,10 @@ const imageModalView = {
     startX: 0,
     startY: 0
 };
+const imageModalPointer = {
+    x: null,
+    y: null
+};
 const imageMaskEditorState = {
     inputImage: null,
     editingExisting: false,
@@ -294,8 +304,26 @@ function initImageModal() {
     const modal = document.getElementById("image-modal");
     const viewport = document.getElementById("image-modal-viewport");
     const modalImg = document.getElementById("image-modal-img");
+    const previousButton = document.getElementById("image-modal-prev");
+    const nextButton = document.getElementById("image-modal-next");
     const span = document.getElementsByClassName("image-modal-close")[0];
     span.onclick = hideImageModal;
+    previousButton.addEventListener("click", function(event) {
+        event.stopPropagation();
+        navigateImageModal(-1);
+    });
+    nextButton.addEventListener("click", function(event) {
+        event.stopPropagation();
+        navigateImageModal(1);
+    });
+    viewport.addEventListener("mousemove", function(event) {
+        updateImageModalNavigationHover(event.clientX, event.clientY);
+    });
+    viewport.addEventListener("mouseleave", function() {
+        clearImageModalNavigationHover(true);
+    });
+    modalImg.addEventListener("load", updateImageModalNavigationGeometry);
+    window.addEventListener("resize", updateImageModalNavigationGeometry);
 
     window.onclick = function(event) {
         if (event.target === modal || event.target === viewport) {
@@ -306,6 +334,18 @@ function initImageModal() {
     document.addEventListener('keydown', function(event) {
         if (event.key === "Escape" && modal.style.display === "block") {
             hideImageModal();
+            return;
+        }
+        if (modal.style.display !== "block" || modalImg.dataset.kind !== "output") {
+            return;
+        }
+        if (event.key === "ArrowLeft") {
+            event.preventDefault();
+            navigateImageModal(-1);
+        }
+        else if (event.key === "ArrowRight") {
+            event.preventDefault();
+            navigateImageModal(1);
         }
     });
 
@@ -364,6 +404,7 @@ function updateImageModalTransform() {
     const modalImg = document.getElementById("image-modal-img");
     modalImg.style.transform = `translate(${imageModalView.x}px, ${imageModalView.y}px) scale(${imageModalView.scale})`;
     modalImg.classList.toggle("zoomed", imageModalView.scale > 1);
+    updateImageModalNavigationGeometry();
 }
 
 function clampImageModalPosition() {
@@ -386,7 +427,115 @@ function resetImageModalView() {
 
 function hideImageModal() {
     document.getElementById("image-modal").style.display = "none";
+    clearImageModalNavigationHover(true);
     resetImageModalView();
+}
+
+function getImageModalNavigationItems() {
+    return Array.from(document.querySelectorAll(
+        '#dalle-session .prompt-image-card > .image > img[data-kind="output"]'
+    )).filter(image => !image.closest(".prompt-image-card").hidden);
+}
+
+function updateImageModalNavigation() {
+    const modalImg = document.getElementById("image-modal-img");
+    const previousButton = document.getElementById("image-modal-prev");
+    const nextButton = document.getElementById("image-modal-next");
+    const images = modalImg.dataset.kind === "output"
+        ? getImageModalNavigationItems()
+        : [];
+    const currentIndex = images.findIndex(
+        image => image.dataset.entryId === modalImg.dataset.entryId
+    );
+
+    const navigationUnavailable = currentIndex < 0 || images.length <= 1;
+    previousButton.hidden = navigationUnavailable;
+    nextButton.hidden = navigationUnavailable;
+    clearImageModalNavigationHover();
+    updateImageModalNavigationGeometry();
+}
+
+function getVisibleImageModalRect() {
+    const viewport = document.getElementById("image-modal-viewport");
+    const modalImg = document.getElementById("image-modal-img");
+    const viewportRect = viewport.getBoundingClientRect();
+    const imageRect = modalImg.getBoundingClientRect();
+    const left = Math.max(viewportRect.left, imageRect.left);
+    const right = Math.min(viewportRect.right, imageRect.right);
+    const top = Math.max(viewportRect.top, imageRect.top);
+    const bottom = Math.min(viewportRect.bottom, imageRect.bottom);
+    if (right <= left || bottom <= top) return null;
+    return { viewportRect, left, right, top, bottom };
+}
+
+function updateImageModalNavigationGeometry() {
+    const visibleRect = getVisibleImageModalRect();
+    if (!visibleRect) {
+        clearImageModalNavigationHover();
+        return;
+    }
+
+    const previousButton = document.getElementById("image-modal-prev");
+    const nextButton = document.getElementById("image-modal-next");
+    const edgeInset = Math.min(32, (visibleRect.right - visibleRect.left) / 4);
+    const centerY = (visibleRect.top + visibleRect.bottom) / 2
+        - visibleRect.viewportRect.top;
+    previousButton.style.left = `${visibleRect.left - visibleRect.viewportRect.left + edgeInset}px`;
+    previousButton.style.top = `${centerY}px`;
+    nextButton.style.left = `${visibleRect.right - visibleRect.viewportRect.left - edgeInset}px`;
+    nextButton.style.top = `${centerY}px`;
+
+    if (imageModalPointer.x !== null && imageModalPointer.y !== null) {
+        updateImageModalNavigationHover(imageModalPointer.x, imageModalPointer.y, visibleRect);
+    }
+}
+
+function updateImageModalNavigationHover(clientX, clientY, visibleRect = null) {
+    imageModalPointer.x = clientX;
+    imageModalPointer.y = clientY;
+    const rect = visibleRect || getVisibleImageModalRect();
+    const previousButton = document.getElementById("image-modal-prev");
+    const nextButton = document.getElementById("image-modal-next");
+    if (!rect) {
+        clearImageModalNavigationHover();
+        return;
+    }
+
+    const edgeZoneWidth = Math.min(72, (rect.right - rect.left) / 2);
+    const withinImageHeight = clientY >= rect.top && clientY <= rect.bottom;
+    const nearLeftEdge = withinImageHeight
+        && clientX >= rect.left && clientX <= rect.left + edgeZoneWidth;
+    const nearRightEdge = withinImageHeight
+        && clientX > rect.right - edgeZoneWidth && clientX <= rect.right;
+    previousButton.classList.toggle("is-visible", !previousButton.hidden && nearLeftEdge);
+    nextButton.classList.toggle("is-visible", !nextButton.hidden && nearRightEdge);
+}
+
+function clearImageModalNavigationHover(resetPointer = false) {
+    document.getElementById("image-modal-prev").classList.remove("is-visible");
+    document.getElementById("image-modal-next").classList.remove("is-visible");
+    if (resetPointer) {
+        imageModalPointer.x = null;
+        imageModalPointer.y = null;
+    }
+}
+
+async function navigateImageModal(direction) {
+    const modalImg = document.getElementById("image-modal-img");
+    if (modalImg.dataset.kind !== "output") return;
+
+    const images = getImageModalNavigationItems();
+    const currentIndex = images.findIndex(
+        image => image.dataset.entryId === modalImg.dataset.entryId
+    );
+    if (currentIndex < 0 || images.length <= 1) return;
+    const targetIndex = (currentIndex + direction + images.length) % images.length;
+    const target = images[targetIndex];
+
+    const entryId = parseInt(target.dataset.entryId);
+    const imageBase64 = await pywebview.api.api_get_image_base64(entryId);
+    if (!imageBase64) return;
+    showImageModal("data:image/png;base64," + imageBase64, entryId, "output");
 }
 
 function showImageModal(src, entryId, imageKind, imageIndex = null) {
@@ -408,6 +557,8 @@ function showImageModal(src, entryId, imageKind, imageIndex = null) {
         modalImg.dataset.imageIndex = imageIndex;
     }
     modal.style.display = "block";
+    updateImageModalNavigation();
+    requestAnimationFrame(updateImageModalNavigationGeometry);
 }
 
 // 編集範囲指定モーダル初期化

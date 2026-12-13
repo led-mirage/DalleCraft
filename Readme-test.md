@@ -63,13 +63,13 @@ python -m unittest discover -s tests -p "test_session.py" -v
 | `tests/test_config_service.py` | 4 | 設定保存、Foundry入力検証、プロンプトの一時保存 |
 | `tests/test_dalle.py` | 7 | GPT ImageクライアントとAPIパラメーター |
 | `tests/test_generation_logger.py` | 2 | 画像生成ログ |
-| `tests/test_html.py` | 24 | HTML要素とJavaScriptのUI連携 |
+| `tests/test_html.py` | 25 | HTML要素とJavaScriptのUI連携 |
 | `tests/test_image_clipboard.py` | 1 | Windowsクリップボード用画像変換 |
 | `tests/test_image_options.py` | 3 | 画像サイズの正規化と検証 |
 | `tests/test_index_service.py` | 44 | 画像生成・編集、入力画像、セッション操作 |
 | `tests/test_pricing.py` | 3 | API料金の概算 |
 | `tests/test_session.py` | 9 | セッション保存形式と旧形式互換性 |
-| **合計** | **103** | |
+| **合計** | **104** | |
 
 ### `tests/test_config.py`
 
@@ -159,6 +159,7 @@ OpenAIクライアントはモックへ置き換えているため、実際のAP
 - クリップボード貼り付けとドラッグ＆ドロップの処理が存在すること
 - 入力画像の20MB制限と縮小通知の処理が存在すること
 - 画像のコピー、ズーム、再作成、お気に入り、画像名設定のUIとAPI呼び出しが存在すること
+- 生成画像の拡大表示に、循環式の前後移動ボタン、キーボードの左右キー、ズーム・移動後の画像端へ追従する処理が存在すること
 - お気に入り表示モードの対象フラグ、新規生成画像への継承、セッション切り替え時のリセット処理が存在すること
 - セッションログの添付画像に対するコピー、保存、再利用、画像情報のUIとAPI呼び出しが存在すること
 - 生成画像を参照画像として編集を開始できること
