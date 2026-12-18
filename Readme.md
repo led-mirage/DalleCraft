@@ -38,6 +38,7 @@ OpenAI API、Microsoft Foundryに対応しています。GPT Image 2.5 / 2.6のF
 - GPT Image 2.6の生成前の計画量（Low、Medium、High）を設定可能
 - OpenAI APIとMicrosoft Foundryに対応
 - `Ctrl+V`またはドラッグ＆ドロップで参照画像を最大2枚添付した画像生成に対応
+- 添付直後の1枚目の参照画像に、ブラシで編集範囲を指定して生成可能
 - メイン画面から解像度と画質を変更できるクイック設定
 - 生成画像の右クリックメニューから画像をクリップボードへコピー
 - セッションログの添付画像を右クリックして、コピー・保存・入力画像として再利用・画像情報の確認
@@ -178,7 +179,7 @@ Microsoft Foundryには、Global Standardの公開料金を基にした概算単
 
 誤認問題が解決できるのが一番いいのですが、いい方法が見つかっていないので申し訳ありませんがご了承ください。
 
-VirusTotalでのチェック結果は[ここ](https://www.virustotal.com/gui/file/b3b998366da6a1074c0a4c458d8f8d83e0edd3d0dd31c64fa282ce89eaaaa696/detection)で確認できます（2026/12/13 v2.12.0）
+VirusTotalでのチェック結果は[ここ](https://www.virustotal.com/gui/file/9dad75122d3303d69efb89560a7a11f992ea8bd96ec6c31105044904410cdaa9/detection)で確認できます（2026/12/18 v2.13.0）
 
 68個中1個のアンチウィルスエンジンで検出
 
@@ -225,6 +226,10 @@ VirusTotalでのチェック結果は[ここ](https://www.virustotal.com/gui/fil
 <div class="page"/>
 
 ## 💎 バージョン履歴
+
+### 2.13.0 (2026/12/18)
+
+- 添付直後の1枚目の参照画像に、ブラシで編集範囲を指定して生成できるように変更
 
 ### 2.12.0 (2026/12/13)
 

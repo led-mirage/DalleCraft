@@ -323,6 +323,20 @@ class IndexHtmlTest(unittest.TestCase):
         self.assertIn("openImageMaskEditor(image, true)", source)
         self.assertIn("image.source_entry_id === entryId", source)
 
+    def test_opens_mask_editor_for_first_pending_input_image(self):
+        source = (
+            Path(__file__).parents[1] / "src" / "html" / "index.html"
+        ).read_text(encoding="utf-8")
+        stylesheet = (
+            Path(__file__).parents[1] / "src" / "html" / "css" / "style.css"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('if (index === 0) {', source)
+        self.assertIn('maskButton.className = "input-image-mask-button"', source)
+        self.assertIn('await openImageMaskEditor(image, true)', source)
+        self.assertIn("編集範囲は1枚目の画像に指定できます", source)
+        self.assertIn(".input-image-preview-item .input-image-mask-button", stylesheet)
+
     def test_displays_token_usage_and_estimated_cost(self):
         source = (
             Path(__file__).parents[1] / "src" / "html" / "index.html"
