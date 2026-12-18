@@ -1331,7 +1331,16 @@ function renderInputImagePreviews() {
         preview.alt = `入力画像${index + 1}`;
         const previewDetails = [];
         if (image.resize_message) previewDetails.push(image.resize_message);
-        if (image.has_mask) previewDetails.push("クリックして編集範囲を再編集");
+        if (index === 0) {
+            previewDetails.push(
+                image.has_mask
+                    ? "クリックまたはブラシボタンで編集範囲を再編集"
+                    : "ブラシボタンで編集範囲を指定"
+            );
+        }
+        else {
+            previewDetails.push("編集範囲は1枚目の画像に指定できます");
+        }
         preview.title = [image.filename, ...previewDetails].filter(Boolean).join("\n");
         preview.addEventListener("click", () => showPendingInputImage(index));
 
@@ -1341,6 +1350,7 @@ function renderInputImagePreviews() {
 
         const removeButton = document.createElement("button");
         removeButton.type = "button";
+        removeButton.className = "input-image-remove-button";
         removeButton.setAttribute("aria-label", `入力画像${index + 1}を削除`);
         removeButton.innerHTML = "&times;";
         removeButton.addEventListener("click", async event => {
@@ -1350,6 +1360,22 @@ function renderInputImagePreviews() {
 
         item.appendChild(preview);
         item.appendChild(badge);
+        if (index === 0) {
+            const maskButton = document.createElement("button");
+            maskButton.type = "button";
+            maskButton.className = "input-image-mask-button";
+            maskButton.setAttribute(
+                "aria-label",
+                image.has_mask ? "1枚目の編集範囲を再編集" : "1枚目の編集範囲を指定"
+            );
+            maskButton.title = image.has_mask ? "編集範囲を再編集" : "編集範囲を指定";
+            maskButton.innerHTML = '<i class="fa-solid fa-paintbrush" aria-hidden="true"></i>';
+            maskButton.addEventListener("click", async event => {
+                event.stopPropagation();
+                await openImageMaskEditor(image, true);
+            });
+            item.appendChild(maskButton);
+        }
         item.appendChild(removeButton);
         previewContainer.appendChild(item);
     });

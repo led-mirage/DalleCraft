@@ -240,7 +240,6 @@ body, html {
 }
 .input-image-preview-item button {
     position: absolute;
-    top: 0.15rem;
     right: 0.15rem;
     width: 1.25rem;
     height: 1.25rem;
@@ -253,6 +252,19 @@ body, html {
     line-height: 1rem;
     cursor: pointer;
     box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+}
+.input-image-preview-item .input-image-remove-button {
+    top: 0.15rem;
+}
+.input-image-preview-item .input-image-mask-button {
+    bottom: 0.15rem;
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.8);
+    background: rgba(0, 86, 179, 0.9);
+    font-size: 0.65rem;
+}
+.input-image-preview-item .input-image-mask-button:hover {
+    background: #004a99;
 }
 .input-image-preview-badge {
     position: absolute;

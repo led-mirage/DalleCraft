@@ -63,13 +63,13 @@ python -m unittest discover -s tests -p "test_session.py" -v
 | `tests/test_config_service.py` | 4 | 設定保存、Foundry入力検証、プロンプトの一時保存 |
 | `tests/test_dalle.py` | 7 | GPT ImageクライアントとAPIパラメーター |
 | `tests/test_generation_logger.py` | 2 | 画像生成ログ |
-| `tests/test_html.py` | 25 | HTML要素とJavaScriptのUI連携 |
+| `tests/test_html.py` | 26 | HTML要素とJavaScriptのUI連携 |
 | `tests/test_image_clipboard.py` | 1 | Windowsクリップボード用画像変換 |
 | `tests/test_image_options.py` | 3 | 画像サイズの正規化と検証 |
 | `tests/test_index_service.py` | 44 | 画像生成・編集、入力画像、セッション操作 |
 | `tests/test_pricing.py` | 3 | API料金の概算 |
 | `tests/test_session.py` | 9 | セッション保存形式と旧形式互換性 |
-| **合計** | **104** | |
+| **合計** | **105** | |
 
 ### `tests/test_config.py`
 
@@ -165,6 +165,7 @@ OpenAIクライアントはモックへ置き換えているため、実際のAP
 - 生成画像を参照画像として編集を開始できること
 - セッション画像の一括保存UIとAPI呼び出しが存在すること
 - ブラシサイズ、右ドラッグでの消去、ズーム、移動、一括クリアを備えた編集範囲指定UIが存在すること
+- 添付直後の1枚目の参照画像から編集範囲指定UIを開けること
 - トークン使用量、生成ごとの概算料金、セッション全体の概算料金を表示すること
 - コンテキストメニューの順序と区切り、モーダルとお気に入りボタンの重なり順が正しいこと
 
