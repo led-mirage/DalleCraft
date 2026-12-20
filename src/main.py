@@ -41,7 +41,7 @@ class Application:
         import clr
 
         clr.AddReference("System.Windows.Forms")
-        from System.Drawing import Icon
+        from System.Drawing import Icon  # type: ignore[import-not-found]
 
         icon_path = Path(__file__).resolve().parents[1] / "assets" / "app.ico"
         if icon_path.is_file() and self._window.native is not None:
