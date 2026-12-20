@@ -7,9 +7,15 @@
 import json
 
 from image_options import (
+    DEFAULT_GIF_FRAME_COUNT,
+    DEFAULT_GIF_FRAME_DURATION_MS,
     DEFAULT_IMAGE_SIZE_PRESETS,
+    OUTPUT_FORMAT_PNG,
     normalize_image_size,
     normalize_image_size_presets,
+    normalize_gif_frame_count,
+    normalize_gif_frame_duration_ms,
+    normalize_output_format,
 )
 from model_options import (
     DEFAULT_COMPLEXITY,
@@ -54,7 +60,13 @@ class Config:
             "size": None,
             "quality": None,
             "complexity": None,
-            "size_presets": []
+            "size_presets": [],
+            "output_format": OUTPUT_FORMAT_PNG,
+            "gif": {
+                "quality": self.DEFAULT_QUALITY,
+                "frame_count": DEFAULT_GIF_FRAME_COUNT,
+                "frame_duration_ms": DEFAULT_GIF_FRAME_DURATION_MS,
+            },
         }
         self.system = {
             "window_width": None,
@@ -70,6 +82,10 @@ class Config:
 
     def get_complexity(self) -> str:
         return self.model["complexity"]
+
+    def get_gif_param(self) -> tuple[str, int, int]:
+        gif = self.model["gif"]
+        return gif["quality"], gif["frame_count"], gif["frame_duration_ms"]
 
     def get_model_name(self) -> str:
         model_id = self.model["id"]
@@ -148,6 +164,30 @@ class Config:
                 if complexity in SUPPORTED_COMPLEXITIES
                 else DEFAULT_COMPLEXITY
             )
+
+            self.model["output_format"] = (
+                normalize_output_format(model_data.get("output_format"))
+                or OUTPUT_FORMAT_PNG
+            )
+            gif_data = model_data.get("gif", {})
+            if not isinstance(gif_data, dict):
+                gif_data = {}
+            gif_quality = gif_data.get("quality", self.DEFAULT_QUALITY)
+            self.model["gif"] = {
+                "quality": (
+                    gif_quality
+                    if gif_quality in ("low", "medium", "high", "xhigh", "max", "auto")
+                    else self.DEFAULT_QUALITY
+                ),
+                "frame_count": (
+                    normalize_gif_frame_count(gif_data.get("frame_count"))
+                    or DEFAULT_GIF_FRAME_COUNT
+                ),
+                "frame_duration_ms": (
+                    normalize_gif_frame_duration_ms(gif_data.get("frame_duration_ms"))
+                    or DEFAULT_GIF_FRAME_DURATION_MS
+                ),
+            }
 
             self.system["window_width"] = data.get("system", {}).get("window_width", 1024)
             self.system["window_height"] = data.get("system", {}).get("window_height", 800)

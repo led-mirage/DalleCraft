@@ -1,6 +1,6 @@
 {
     "version": "4.0",
-    "api_type": "openai",
+    "api_type": "foundry",
     "openai": {
         "api_key_envvar": "OPENAI_API_KEY"
     },
@@ -15,7 +15,7 @@
         }
     },
     "model": {
-        "id": "gpt-image-2.6-sunburst",
+        "id": "gpt-image-2.5-sunburst",
         "size": "auto",
         "quality": "auto",
         "complexity": "high",
@@ -30,7 +30,13 @@
             "1280x1920",
             "2048x1152",
             "1152x2048"
-        ]
+        ],
+        "output_format": "gif",
+        "gif": {
+            "quality": "xhigh",
+            "frame_count": 16,
+            "frame_duration_ms": 200
+        }
     },
     "system": {
         "window_width": 1024,

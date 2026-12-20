@@ -127,6 +127,72 @@ class GPTImageClientTest(unittest.TestCase):
         self.assertEqual({}, token_usage)
 
     @patch("dalle.OpenAI")
+    def test_generates_animated_gif(self, openai_class):
+        image = SimpleNamespace(b64_json="Z2lm", revised_prompt=None)
+        openai_class.return_value.images.generate.return_value = SimpleNamespace(
+            data=[image]
+        )
+        client = GPTImageClient(api_key="test-key", model="gpt-image-2.6-flare")
+
+        client.gen_image(
+            "a looping animation",
+            size="auto",
+            quality="low",
+            output_format="gif",
+            frame_count=6,
+            frame_duration_ms=150,
+        )
+
+        openai_class.return_value.images.generate.assert_called_once_with(
+            model="gpt-image-2.6-flare",
+            prompt="a looping animation",
+            size="auto",
+            quality="low",
+            output_format="gif",
+            n=1,
+            frame_count=6,
+            frame_duration_ms=150,
+        )
+
+    @patch("dalle.OpenAI")
+    def test_edits_still_reference_into_animated_gif(self, openai_class):
+        image = SimpleNamespace(b64_json="Z2lm", revised_prompt=None)
+        openai_class.return_value.images.edit.return_value = SimpleNamespace(data=[image])
+        client = GPTImageClient(api_key="test-key", model="gpt-image-2.6-sunburst")
+
+        with tempfile.TemporaryDirectory() as directory:
+            input_path = Path(directory) / "input.png"
+            input_path.write_bytes(b"test image")
+            client.edit_image(
+                "animate this image",
+                str(input_path),
+                output_format="gif",
+                frame_count=9,
+                frame_duration_ms=200,
+            )
+
+        call = openai_class.return_value.images.edit.call_args
+        self.assertEqual("gif", call.kwargs["output_format"])
+        self.assertEqual(9, call.kwargs["frame_count"])
+        self.assertEqual(200, call.kwargs["frame_duration_ms"])
+
+    @patch("dalle.OpenAI")
+    def test_rejects_mask_for_animated_gif(self, openai_class):
+        client = GPTImageClient(api_key="test-key", model="gpt-image-2.6-flare")
+
+        with self.assertRaisesRegex(ValueError, "範囲指定編集"):
+            client.edit_image(
+                "animate this image",
+                "input.png",
+                mask_path="mask.png",
+                output_format="gif",
+                frame_count=9,
+                frame_duration_ms=200,
+            )
+
+        openai_class.return_value.images.edit.assert_not_called()
+
+    @patch("dalle.OpenAI")
     def test_edits_gpt_image_2_6_with_complexity(self, openai_class):
         image = SimpleNamespace(b64_json="ZWRpdGVk", revised_prompt=None)
         openai_class.return_value.images.edit.return_value = SimpleNamespace(data=[image])

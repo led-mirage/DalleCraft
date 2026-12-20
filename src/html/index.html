@@ -74,8 +74,44 @@
     </div>
     <div class="prompt-panel">
         <div class="quick-settings" aria-label="画像生成のクイック設定">
-            <label for="quick-image-size">解像度</label>
-            <select id="quick-image-size" onchange="saveQuickSettings()"></select>
+            <span id="quick-output-format-group" class="quick-setting-group" hidden>
+                <label for="quick-output-format">形式</label>
+                <select id="quick-output-format" onchange="changeQuickOutputFormat()">
+                    <option value="png">静止画</option>
+                    <option value="gif">GIF</option>
+                </select>
+            </span>
+            <span id="quick-image-size-group" class="quick-setting-group">
+                <label for="quick-image-size">解像度</label>
+                <select id="quick-image-size" onchange="saveQuickSettings()"></select>
+            </span>
+            <span id="quick-gif-settings" class="quick-setting-group" hidden>
+                <label for="quick-gif-frame-count">フレーム</label>
+                <select id="quick-gif-frame-count" onchange="updateGifDuration(); saveQuickSettings()">
+                    <option value="2">2</option>
+                    <option value="3">3</option>
+                    <option value="4">4</option>
+                    <option value="5">5</option>
+                    <option value="6">6</option>
+                    <option value="7">7</option>
+                    <option value="8">8</option>
+                    <option value="9">9</option>
+                    <option value="10">10</option>
+                    <option value="11">11</option>
+                    <option value="12">12</option>
+                    <option value="13">13</option>
+                    <option value="14">14</option>
+                    <option value="15">15</option>
+                    <option value="16">16</option>
+                </select>
+                <label for="quick-gif-frame-duration">間隔</label>
+                <span class="quick-number-with-unit">
+                    <input id="quick-gif-frame-duration" type="number" min="20" max="2000" step="10" value="200"
+                           onchange="normalizeGifFrameDuration(); saveQuickSettings()">
+                    <span>ms</span>
+                </span>
+                <span id="quick-gif-duration" class="quick-gif-duration">長さ 1.8秒</span>
+            </span>
             <label for="quick-image-quality">品質</label>
             <select id="quick-image-quality" onchange="saveQuickSettings()">
                 <option value="auto">Auto</option>
@@ -163,8 +199,11 @@
                 <tr><td>ファイル名</td><td><span id="image-info-filename"></span></td></tr>
                 <tr><td>APIタイプ</td><td><span id="image-info-api-type"></span></td></tr>
                 <tr><td>モデル名</td><td><span id="image-info-model-name"></span></td></tr>
+                <tr><td>形式</td><td><span id="image-info-output-format"></span></td></tr>
                 <tr><td>解像度</td><td><span id="image-info-size"></span></td></tr>
                 <tr><td>画質</td><td><span id="image-info-quality"></span></td></tr>
+                <tr id="image-info-frame-count-row" hidden><td>フレーム数</td><td><span id="image-info-frame-count"></span></td></tr>
+                <tr id="image-info-frame-duration-row" hidden><td>フレーム間隔</td><td><span id="image-info-frame-duration"></span></td></tr>
                 <tr id="image-info-complexity-row"><td>計画量</td><td><span id="image-info-complexity"></span></td></tr>
                 <tr><td>入力画像</td><td><span id="image-info-input-images"></span></td></tr>
                 <tr><td>生成にかかった時間</td><td><span id="image-info-elapsed-time"></span></td></tr>
@@ -229,6 +268,9 @@
 <script>
 const MAX_INPUT_IMAGES = 2;
 let pendingInputImages = [];
+let quickSettingsSupportsGif = false;
+let activeQuickOutputFormat = "png";
+const quickSettingQualities = { png: "auto", gif: "auto" };
 const sessionCostEntries = new Map();
 let favoritesFilterActive = false;
 const imageModalView = {
@@ -535,7 +577,11 @@ async function navigateImageModal(direction) {
     const entryId = parseInt(target.dataset.entryId);
     const imageBase64 = await pywebview.api.api_get_image_base64(entryId);
     if (!imageBase64) return;
-    showImageModal("data:image/png;base64," + imageBase64, entryId, "output");
+    showImageModal(
+        `data:${target.dataset.mimeType || "image/png"};base64,${imageBase64}`,
+        entryId,
+        "output"
+    );
 }
 
 function showImageModal(src, entryId, imageKind, imageIndex = null) {
@@ -1147,21 +1193,94 @@ function renderSessionCostEstimate() {
 function initQuickSettings(modelConfig) {
     const sizeSelect = document.getElementById("quick-image-size");
     const qualitySelect = document.getElementById("quick-image-quality");
+    const outputFormatSelect = document.getElementById("quick-output-format");
+    const gifConfig = modelConfig && modelConfig.gif ? modelConfig.gif : {};
     const size = modelConfig && modelConfig.size ? modelConfig.size : "auto";
     const sizePresets = modelConfig && Array.isArray(modelConfig.size_presets)
         ? modelConfig.size_presets
         : ["auto"];
     const quality = modelConfig && modelConfig.quality ? modelConfig.quality : "auto";
+    quickSettingsSupportsGif = Boolean(
+        modelConfig && typeof modelConfig.id === "string"
+        && modelConfig.id.startsWith("gpt-image-2.6-")
+    );
+    activeQuickOutputFormat = quickSettingsSupportsGif
+        && modelConfig.output_format === "gif"
+        ? "gif"
+        : "png";
+    quickSettingQualities.png = quality;
+    quickSettingQualities.gif = gifConfig.quality || "auto";
     populateImageSizeSelect(sizeSelect, sizePresets, size);
-    qualitySelect.value = Array.from(qualitySelect.options).some(option => option.value === quality) ? quality : "auto";
+    outputFormatSelect.value = activeQuickOutputFormat;
+    document.getElementById("quick-gif-frame-count").value = String(
+        gifConfig.frame_count || 9
+    );
+    document.getElementById("quick-gif-frame-duration").value = String(
+        gifConfig.frame_duration_ms || 200
+    );
+    qualitySelect.value = quickSettingQualities[activeQuickOutputFormat];
+    updateQuickOutputFormatUi();
+}
+
+function isGifOutputSelected() {
+    return quickSettingsSupportsGif && activeQuickOutputFormat === "gif";
+}
+
+function updateQuickOutputFormatUi() {
+    const gifSelected = isGifOutputSelected();
+    document.getElementById("quick-output-format-group").hidden = !quickSettingsSupportsGif;
+    document.getElementById("quick-image-size-group").hidden = gifSelected;
+    document.getElementById("quick-gif-settings").hidden = !gifSelected;
+    document.getElementById("submit-button").textContent = gifSelected
+        ? "GIF生成"
+        : "画像生成";
+    updateGifDuration();
+}
+
+async function changeQuickOutputFormat() {
+    const qualitySelect = document.getElementById("quick-image-quality");
+    quickSettingQualities[activeQuickOutputFormat] = qualitySelect.value;
+    activeQuickOutputFormat = document.getElementById("quick-output-format").value;
+    qualitySelect.value = quickSettingQualities[activeQuickOutputFormat] || "auto";
+    updateQuickOutputFormatUi();
+    renderInputImagePreviews();
+    await saveQuickSettings();
+}
+
+function normalizeGifFrameDuration() {
+    const input = document.getElementById("quick-gif-frame-duration");
+    let duration = Number(input.value);
+    if (!Number.isFinite(duration)) duration = 200;
+    duration = Math.min(2000, Math.max(20, Math.round(duration / 10) * 10));
+    input.value = String(duration);
+    updateGifDuration();
+}
+
+function updateGifDuration() {
+    const frameCount = Number(document.getElementById("quick-gif-frame-count").value);
+    const frameDuration = Number(document.getElementById("quick-gif-frame-duration").value);
+    const duration = frameCount * frameDuration / 1000;
+    document.getElementById("quick-gif-duration").textContent = Number.isFinite(duration)
+        ? `長さ ${Number(duration.toFixed(2))}秒`
+        : "長さ -";
 }
 
 // クイック設定で選択されている生成オプションを取得する
 function getQuickSettings() {
+    const outputFormat = isGifOutputSelected() ? "gif" : "png";
     const options = {
-        size: document.getElementById("quick-image-size").value,
+        output_format: outputFormat,
+        size: outputFormat === "gif"
+            ? "auto"
+            : document.getElementById("quick-image-size").value,
         quality: document.getElementById("quick-image-quality").value
     };
+    if (outputFormat === "gif") {
+        options.frame_count = Number(document.getElementById("quick-gif-frame-count").value);
+        options.frame_duration_ms = Number(
+            document.getElementById("quick-gif-frame-duration").value
+        );
+    }
     if (pendingInputImages.length > 0) {
         options.input_image_ids = pendingInputImages.map(image => image.input_image_id);
     }
@@ -1170,6 +1289,8 @@ function getQuickSettings() {
 
 // クイック設定を保存する
 async function saveQuickSettings() {
+    quickSettingQualities[activeQuickOutputFormat] =
+        document.getElementById("quick-image-quality").value;
     const result = await pywebview.api.api_update_generation_options(getQuickSettings());
     if (!result.success) {
         alert(result.error_info);
@@ -1319,6 +1440,7 @@ async function registerInputImage(file, source) {
 
 function renderInputImagePreviews() {
     const previewContainer = document.getElementById("input-image-previews");
+    const gifSelected = isGifOutputSelected();
     previewContainer.replaceChildren();
     previewContainer.hidden = pendingInputImages.length === 0;
 
@@ -1332,13 +1454,20 @@ function renderInputImagePreviews() {
         const previewDetails = [];
         if (image.resize_message) previewDetails.push(image.resize_message);
         if (index === 0) {
-            previewDetails.push(
-                image.has_mask
-                    ? "クリックまたはブラシボタンで編集範囲を再編集"
-                    : "ブラシボタンで編集範囲を指定"
-            );
+            if (gifSelected) {
+                if (image.has_mask) {
+                    previewDetails.push("GIF生成では保存済みの編集範囲を利用できません");
+                }
+            }
+            else {
+                previewDetails.push(
+                    image.has_mask
+                        ? "クリックまたはブラシボタンで編集範囲を再編集"
+                        : "ブラシボタンで編集範囲を指定"
+                );
+            }
         }
-        else {
+        else if (!gifSelected) {
             previewDetails.push("編集範囲は1枚目の画像に指定できます");
         }
         preview.title = [image.filename, ...previewDetails].filter(Boolean).join("\n");
@@ -1360,7 +1489,7 @@ function renderInputImagePreviews() {
 
         item.appendChild(preview);
         item.appendChild(badge);
-        if (index === 0) {
+        if (index === 0 && !gifSelected) {
             const maskButton = document.createElement("button");
             maskButton.type = "button";
             maskButton.className = "input-image-mask-button";
@@ -1403,7 +1532,7 @@ async function clearInputImages(releaseOnBackend) {
 async function showPendingInputImage(index) {
     const image = pendingInputImages[index];
     if (!image) return;
-    if (image.has_mask) {
+    if (image.has_mask && !isGifOutputSelected()) {
         await openImageMaskEditor(image, true);
         return;
     }
@@ -1473,6 +1602,7 @@ function handleContextMenu(event) {
     const entryId = parseInt(target.dataset.entryId);
     const cardImage = document.querySelector(`#card-${entryId} > .image > img`);
     const imageName = cardImage ? cardImage.dataset.imageName || "" : "";
+    const isGif = Boolean(cardImage && cardImage.dataset.outputFormat === "gif");
 
     event.preventDefault();
 
@@ -1483,12 +1613,14 @@ function handleContextMenu(event) {
     }
 
     let menuContent = "";
-    menuContent += `<button id="copy-image"><i class="fa-regular fa-copy"></i>　画像をコピー</button><br>`;
+    menuContent += `<button id="copy-image"><i class="fa-regular fa-copy"></i>　${isGif ? "先頭フレームをコピー" : "画像をコピー"}</button><br>`;
     menuContent += `<button id="saveas"><i class="fa-regular fa-floppy-disk"></i>　名前を付けて保存</button><br>`;
     menuContent += `<button id="rename-image"><i class="fa-regular fa-file"></i>　${imageName ? "画像名を変更" : "画像名を設定"}</button><br>`;
-    menuContent += `<hr class="contextmenu-separator">`;
-    menuContent += `<button id="edit-from-image"><i class="fa-regular fa-pen-to-square"></i>　この画像を元に編集</button><br>`;
-    menuContent += `<button id="masked-edit-from-image"><i class="fa-solid fa-paintbrush"></i>　範囲を指定して編集</button><br>`;
+    if (!isGif) {
+        menuContent += `<hr class="contextmenu-separator">`;
+        menuContent += `<button id="edit-from-image"><i class="fa-regular fa-pen-to-square"></i>　この画像を元に編集</button><br>`;
+        menuContent += `<button id="masked-edit-from-image"><i class="fa-solid fa-paintbrush"></i>　範囲を指定して編集</button><br>`;
+    }
     if (!inModal) {
         menuContent += `<button id="regenerate"><i class="fa-solid fa-repeat"></i>　同じプロンプトで再作成</button><br>`;
         menuContent += `<hr class="contextmenu-separator">`;
@@ -1704,8 +1836,15 @@ async function prepareMaskedImageEdit(entryId) {
 async function genImage() {
     const prompt = document.getElementById("prompt").value.trim();
     if (prompt === "") return;
+    if (isGifOutputSelected() && pendingInputImages.some(image => image.has_mask)) {
+        alert(
+            "アニメーションGIFでは範囲指定編集を利用できません。\n"
+            + "範囲指定のない参照画像を使用してください。"
+        );
+        return;
+    }
 
-    showProgressModal("画像生成中...");
+    showProgressModal(isGifOutputSelected() ? "GIF生成中..." : "画像生成中...");
 
     try {
         const entry = await pywebview.api.api_gen_image(prompt, getQuickSettings());
@@ -1718,7 +1857,7 @@ async function genImage() {
 
 // 元のプロンプトと参照画像を使って画像を再作成する
 async function regenerateImage(entryId) {
-    showProgressModal("画像生成中...");
+    showProgressModal(isGifOutputSelected() ? "GIF生成中..." : "画像生成中...");
 
     try {
         const entry = await pywebview.api.api_regenerate_image(entryId, getQuickSettings());
@@ -1846,16 +1985,25 @@ function addImage(entry) {
     img.dataset.entryId = entry.id;
     img.dataset.kind = "output";
     img.dataset.imageName = entry.image_name || "";
+    img.dataset.outputFormat = entry.output_format || "png";
+    img.dataset.mimeType = entry.mime_type || "image/png";
     img.addEventListener("click", async function() {
         const imageBase64 = await pywebview.api.api_get_image_base64(parseInt(this.dataset.entryId));
         showImageModal(
-            "data:image/png;base64," + imageBase64,
+            `data:${this.dataset.mimeType || "image/png"};base64,${imageBase64}`,
             parseInt(this.dataset.entryId),
             "output"
         );
     });
     // 画像領域に画像を追加
     imageDiv.appendChild(img);
+
+    if (entry.output_format === "gif") {
+        const gifBadge = document.createElement("span");
+        gifBadge.className = "gif-badge";
+        gifBadge.textContent = "GIF";
+        imageDiv.appendChild(gifBadge);
+    }
 
     const favoriteButton = document.createElement("button");
     favoriteButton.type = "button";
@@ -2115,7 +2263,9 @@ async function exportSessionImages() {
 async function copyImage(cardId) {
     const result = await pywebview.api.api_copy_image(cardId);
     if (result.success) {
-        showToast("画像をクリップボードにコピーしました");
+        showToast(result.first_frame_only
+            ? "先頭フレームをクリップボードにコピーしました"
+            : "画像をクリップボードにコピーしました");
     }
     else {
         alert(result.error_info || "画像をクリップボードにコピーできませんでした。");
@@ -2242,10 +2392,23 @@ async function showImageInfoModal(cardId) {
         apiType.textContent = info.api_type;
         const imageGenerationModel = document.getElementById("image-info-model-name");
         imageGenerationModel.textContent = info.model_name;
+        const outputFormat = info.output_format === "gif" ? "gif" : "png";
+        document.getElementById("image-info-output-format").textContent =
+            outputFormat === "gif" ? "アニメーションGIF" : "静止画（PNG）";
         const imageSize = document.getElementById("image-info-size");
         imageSize.textContent = info.image_size;
         const imageQuality = document.getElementById("image-info-quality");
         imageQuality.textContent = info.image_quality;
+        const frameCountRow = document.getElementById("image-info-frame-count-row");
+        const frameDurationRow = document.getElementById("image-info-frame-duration-row");
+        frameCountRow.hidden = outputFormat !== "gif";
+        frameDurationRow.hidden = outputFormat !== "gif";
+        document.getElementById("image-info-frame-count").textContent =
+            outputFormat === "gif" ? String(info.frame_count || "-") : "";
+        document.getElementById("image-info-frame-duration").textContent =
+            outputFormat === "gif" && info.frame_duration_ms
+                ? `${info.frame_duration_ms} ms`
+                : "";
         const imageComplexity = document.getElementById("image-info-complexity");
         const imageComplexityRow = document.getElementById("image-info-complexity-row");
         imageComplexity.textContent = info.image_complexity || "";

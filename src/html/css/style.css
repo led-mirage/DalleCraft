@@ -141,10 +141,22 @@ body, html {
     color: #555;
     font-size: 0.75rem;
 }
-.quick-settings label:not(:first-child) {
+.quick-setting-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+}
+.quick-setting-group[hidden] {
+    display: none;
+}
+.quick-setting-group + .quick-setting-group,
+.quick-setting-group + label,
+#quick-image-quality + label {
     margin-left: 0.25rem;
 }
-.quick-settings select {
+.quick-settings select,
+.quick-settings input[type="number"] {
     font: inherit;
     color: #333;
     background-color: #fff;
@@ -152,6 +164,26 @@ body, html {
     border-radius: 4px;
     padding: 0.2rem 0.35rem;
     cursor: pointer;
+}
+.quick-settings input[type="number"] {
+    width: 3.6rem;
+    box-sizing: border-box;
+    cursor: text;
+}
+#quick-output-format {
+    width: 5.5rem;
+}
+#quick-gif-frame-count {
+    width: 3.25rem;
+}
+.quick-number-with-unit {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+}
+.quick-gif-duration {
+    min-width: 4.2rem;
+    font-variant-numeric: tabular-nums;
 }
 #quick-image-size {
     width: 13.5rem;
@@ -1018,6 +1050,23 @@ pre {
     position: relative;
     display: inline-block;
     max-width: 100%;
+}
+
+.gif-badge {
+    position: absolute;
+    top: 0.6rem;
+    left: 0.6rem;
+    padding: 0.2rem 0.45rem;
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    border-radius: 0.3rem;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.65);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    font-size: 0.7rem;
+    font-weight: bold;
+    line-height: 1;
+    pointer-events: none;
+    z-index: 2;
 }
 
 .prompt-image-card > .image.has-image-name {
