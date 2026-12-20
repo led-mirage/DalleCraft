@@ -4,7 +4,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from image_options import normalize_image_size, normalize_image_size_presets
+from image_options import (
+    normalize_gif_frame_count,
+    normalize_gif_frame_duration_ms,
+    normalize_image_size,
+    normalize_image_size_presets,
+    normalize_output_format,
+)
 
 
 class ImageOptionsTest(unittest.TestCase):
@@ -46,6 +52,15 @@ class ImageOptionsTest(unittest.TestCase):
 
         self.assertEqual(["auto", "1536x864"], presets)
         self.assertEqual(["auto"], normalize_image_size_presets([]))
+
+    def test_normalizes_animated_gif_options(self):
+        self.assertEqual("gif", normalize_output_format(" GIF "))
+        self.assertEqual(2, normalize_gif_frame_count(2))
+        self.assertEqual(16, normalize_gif_frame_count("16"))
+        self.assertIsNone(normalize_gif_frame_count(17))
+        self.assertEqual(20, normalize_gif_frame_duration_ms(20))
+        self.assertEqual(2000, normalize_gif_frame_duration_ms("2000"))
+        self.assertIsNone(normalize_gif_frame_duration_ms(205))
 
 
 if __name__ == "__main__":

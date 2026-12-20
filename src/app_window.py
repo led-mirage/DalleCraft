@@ -1,6 +1,6 @@
 # DalleCraft
 #
-# Copyright (c) 2025 led-mirage
+# Copyright (c) 2025-2026 led-mirage
 # このソースコードは MITライセンス の下でライセンスされています。
 # ライセンスの詳細については、このプロジェクトのLICENSEファイルを参照してください。
 
@@ -21,7 +21,10 @@ class AppWindow:
         self._window.set_title(window_title)
 
     def open_file_dialog(self, filename: str) -> str | None:
-        file_types = ('Image Files (*.png;*.jpg;*.jpeg;*.webp)', 'All files (*.*)')
+        file_types = (
+            'Image Files (*.png;*.jpg;*.jpeg;*.webp;*.gif)',
+            'All files (*.*)',
+        )
         result = self._window.create_file_dialog(
             webview.SAVE_DIALOG, directory='/', file_types=file_types, save_filename=filename
         )

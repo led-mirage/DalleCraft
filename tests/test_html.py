@@ -60,12 +60,39 @@ class IndexHtmlTest(unittest.TestCase):
 
         self.assertIn("quick-image-size", parser.ids)
         self.assertIn("quick-image-quality", parser.ids)
+        self.assertIn("quick-output-format", parser.ids)
+        self.assertIn("quick-gif-frame-count", parser.ids)
+        self.assertIn("quick-gif-frame-duration", parser.ids)
+        self.assertIn("quick-gif-duration", parser.ids)
         self.assertNotIn("quick-image-complexity", parser.ids)
         self.assertIn("image-info-complexity", parser.ids)
         self.assertIn("current-api-type", parser.ids)
         self.assertIn("session-cost-estimate", parser.ids)
         self.assertIn("prompt-input-container", parser.ids)
         self.assertIn("input-image-previews", parser.ids)
+
+    def test_switches_quick_settings_for_animated_gif(self):
+        source = (
+            Path(__file__).parents[1] / "src" / "html" / "index.html"
+        ).read_text(encoding="utf-8")
+        stylesheet = (
+            Path(__file__).parents[1] / "src" / "html" / "css" / "style.css"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('modelConfig.id.startsWith("gpt-image-2.6-")', source)
+        self.assertIn('activeQuickOutputFormat === "gif"', source)
+        self.assertIn('output_format: outputFormat', source)
+        self.assertIn('options.frame_count', source)
+        self.assertIn('options.frame_duration_ms', source)
+        self.assertIn('document.getElementById("quick-image-size-group").hidden', source)
+        self.assertIn('document.getElementById("quick-gif-settings").hidden', source)
+        self.assertRegex(
+            stylesheet,
+            r"\.quick-setting-group\[hidden\]\s*\{\s*display:\s*none;\s*\}",
+        )
+        self.assertIn('img.dataset.outputFormat = entry.output_format || "png"', source)
+        self.assertIn('gifBadge.className = "gif-badge"', source)
+        self.assertIn('image.has_mask && !isGifOutputSelected()', source)
 
     def test_builds_image_size_options_from_config(self):
         source = (

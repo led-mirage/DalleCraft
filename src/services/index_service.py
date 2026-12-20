@@ -13,6 +13,7 @@ import shutil
 import tempfile
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 
 import openai
@@ -25,11 +26,32 @@ from dalle import GPTImageClient
 from image_clipboard import copy_image_to_clipboard
 from session import LOG_DIR, SessionManager, SessionEntry, Session
 from generation_logger import ImageGenerationLogger
-from image_options import normalize_image_size
-from model_options import SUPPORTED_COMPLEXITIES, supports_complexity
+from image_options import (
+    OUTPUT_FORMAT_GIF,
+    OUTPUT_FORMAT_PNG,
+    normalize_gif_frame_count,
+    normalize_gif_frame_duration_ms,
+    normalize_image_size,
+    normalize_output_format,
+)
+from model_options import (
+    SUPPORTED_COMPLEXITIES,
+    supports_complexity,
+    supports_gif_output,
+)
 from pricing import PricingConfig
 
 INPUT_IMAGE_DIR = os.path.join(LOG_DIR, "input-images")
+
+
+@dataclass(frozen=True)
+class GenerationOptions:
+    size: str
+    quality: str
+    complexity: str
+    output_format: str
+    frame_count: int | None = None
+    frame_duration_ms: int | None = None
 
 
 class IndexService:
@@ -91,6 +113,9 @@ class IndexService:
         complexity: str | None = None,
         input_image_paths: list[str] | None = None,
         mask_path: str | None = None,
+        output_format: str = OUTPUT_FORMAT_PNG,
+        frame_count: int | None = None,
+        frame_duration_ms: int | None = None,
     ) -> tuple[str, str, float, dict]:
         start_time = time.time()
         image_client = self.create_image_client()
@@ -112,6 +137,9 @@ class IndexService:
                 quality=quality,
                 complexity=api_complexity,
                 mask_path=mask_path,
+                output_format=output_format,
+                frame_count=frame_count,
+                frame_duration_ms=frame_duration_ms,
             )
         else:
             image_b64, revised_prompt, token_usage = image_client.gen_image(
@@ -119,12 +147,15 @@ class IndexService:
                 size=size,
                 quality=quality,
                 complexity=api_complexity,
+                output_format=output_format,
+                frame_count=frame_count,
+                frame_duration_ms=frame_duration_ms,
             )
 
         elapsed_time = time.time() - start_time
         return image_b64, revised_prompt, elapsed_time, token_usage
 
-    def resolve_generation_options(self, options: dict | None = None) -> tuple[str, str, str]:
+    def resolve_generation_options(self, options: dict | None = None) -> GenerationOptions:
         configured_size, configured_quality = self.config.get_model_param()
         configured_complexity = self.config.get_complexity()
         if options is None:
@@ -132,8 +163,46 @@ class IndexService:
         elif not isinstance(options, dict):
             raise ValueError("生成オプションの形式が正しくありません。")
 
-        size = options.get("size", configured_size)
-        quality = options.get("quality", configured_quality)
+        configured_output_format = self.config.model.get(
+            "output_format",
+            OUTPUT_FORMAT_PNG,
+        )
+        if not supports_gif_output(self.config.model["id"]):
+            configured_output_format = OUTPUT_FORMAT_PNG
+        output_format = normalize_output_format(
+            options.get("output_format", configured_output_format)
+        )
+        if output_format is None:
+            raise ValueError("未対応の出力形式です。")
+        if output_format == OUTPUT_FORMAT_GIF and not supports_gif_output(
+            self.config.model["id"]
+        ):
+            raise ValueError("アニメーションGIFはGPT Image 2.6でのみ生成できます。")
+
+        if output_format == OUTPUT_FORMAT_GIF:
+            configured_gif_quality, configured_frame_count, configured_duration = (
+                self.config.get_gif_param()
+            )
+            size = "auto"
+            quality = options.get("quality", configured_gif_quality)
+            frame_count = normalize_gif_frame_count(
+                options.get("frame_count", configured_frame_count)
+            )
+            frame_duration_ms = normalize_gif_frame_duration_ms(
+                options.get("frame_duration_ms", configured_duration)
+            )
+            if frame_count is None:
+                raise ValueError("GIFのフレーム数は2～16で指定してください。")
+            if frame_duration_ms is None:
+                raise ValueError(
+                    "GIFのフレーム間隔は20～2000msの範囲で、10ms単位で指定してください。"
+                )
+        else:
+            size = options.get("size", configured_size)
+            quality = options.get("quality", configured_quality)
+            frame_count = None
+            frame_duration_ms = None
+
         complexity = configured_complexity
         normalized_size = normalize_image_size(size)
         if normalized_size is None:
@@ -142,15 +211,43 @@ class IndexService:
             raise ValueError(f"未対応の品質です: {quality}")
         if complexity not in SUPPORTED_COMPLEXITIES:
             raise ValueError(f"未対応の計画量です: {complexity}")
-        return normalized_size, quality, complexity
+        return GenerationOptions(
+            size=normalized_size,
+            quality=quality,
+            complexity=complexity,
+            output_format=output_format,
+            frame_count=frame_count,
+            frame_duration_ms=frame_duration_ms,
+        )
 
-    def update_generation_options(self, size: str, quality: str) -> bool:
-        if self.config.get_model_param() == (size, quality):
+    def update_generation_options(self, options: GenerationOptions) -> bool:
+        changed = self.config.model.get("output_format") != options.output_format
+        self.config.model["output_format"] = options.output_format
+        if options.output_format == OUTPUT_FORMAT_GIF:
+            gif = self.config.model["gif"]
+            changed = changed or (
+                gif["quality"],
+                gif["frame_count"],
+                gif["frame_duration_ms"],
+            ) != (
+                options.quality,
+                options.frame_count,
+                options.frame_duration_ms,
+            )
+            gif["quality"] = options.quality
+            gif["frame_count"] = options.frame_count
+            gif["frame_duration_ms"] = options.frame_duration_ms
+        else:
+            changed = changed or self.config.get_model_param() != (
+                options.size,
+                options.quality,
+            )
+            self.config.model["size"] = options.size
+            if options.size not in self.config.model["size_presets"]:
+                self.config.model["size_presets"].append(options.size)
+            self.config.model["quality"] = options.quality
+        if not changed:
             return False
-        self.config.model["size"] = size
-        if size not in self.config.model["size_presets"]:
-            self.config.model["size_presets"].append(size)
-        self.config.model["quality"] = quality
         self.config.save(CONFIG_FILE)
         return True
 
@@ -526,12 +623,16 @@ class IndexService:
             model=model_name,
         )
 
-    def save_image(self, image_b64: str) -> str:
+    def save_image(self, image_b64: str, output_format: str = OUTPUT_FORMAT_PNG) -> str:
         if not os.path.isdir(IMAGE_DIR):
             os.mkdir(IMAGE_DIR)
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        image_path = os.path.join(IMAGE_DIR, f'generated_image_{timestamp}.png')
+        extension = ".gif" if output_format == OUTPUT_FORMAT_GIF else ".png"
+        image_path = os.path.join(
+            IMAGE_DIR,
+            f"generated_image_{timestamp}{extension}",
+        )
 
         generated_image = base64.b64decode(image_b64)
         with open(image_path, "wb") as image_file:
@@ -539,18 +640,21 @@ class IndexService:
 
         return image_path
 
-    def save_resized_image(self, image_path: str, ratio:float = 0.5) -> str:
-        img = Image.open(image_path)
+    def save_resized_image(self, image_path: str, ratio: float = 0.5) -> str:
+        with Image.open(image_path) as image:
+            image.seek(0)
+            width, height = image.size
+            new_width = max(1, int(width * ratio))
+            new_height = max(1, int(height * ratio))
+            frame = image.convert("RGBA") if image.mode != "RGB" else image.copy()
+            resized_img = frame.resize(
+                (new_width, new_height),
+                Image.Resampling.LANCZOS,
+            )
 
-        width, height = img.size
-        new_width = int(width * ratio)
-        new_height = int(height * ratio)
-        resized_img = img.resize((new_width, new_height))
-
-        file_name, file_ext = os.path.splitext(image_path)
-        new_file_path = f"{file_name}_thumbnail{file_ext}"
-
-        resized_img.save(new_file_path)
+        file_name, _ = os.path.splitext(image_path)
+        new_file_path = f"{file_name}_thumbnail.png"
+        resized_img.save(new_file_path, format="PNG")
         return new_file_path
 
     def refresh_view(self, session: Session):
@@ -588,12 +692,15 @@ class IndexService:
 
     def api_update_generation_options(self, options: dict) -> dict:
         try:
-            image_size, image_quality, _ = self.resolve_generation_options(options)
-            self.update_generation_options(image_size, image_quality)
+            resolved = self.resolve_generation_options(options)
+            self.update_generation_options(resolved)
             return {
                 "success": True,
-                "size": image_size,
-                "quality": image_quality,
+                "size": resolved.size,
+                "quality": resolved.quality,
+                "output_format": resolved.output_format,
+                "frame_count": resolved.frame_count,
+                "frame_duration_ms": resolved.frame_duration_ms,
             }
         except (TypeError, ValueError) as e:
             return {"success": False, "error_info": str(e)}
@@ -618,6 +725,11 @@ class IndexService:
                 return {
                     "success": False,
                     "error_info": "編集元の画像が見つかりません。",
+                }
+            if getattr(entry, "output_format", OUTPUT_FORMAT_PNG) == OUTPUT_FORMAT_GIF:
+                return {
+                    "success": False,
+                    "error_info": "アニメーションGIFを参照画像として再編集することはできません。",
                 }
 
             image_filename = entry.image_filename
@@ -676,20 +788,33 @@ class IndexService:
     def api_gen_image(self, prompt: str, options: dict | None = None) -> dict:
         api_type = self.config.api_type
         model_name = self.config.model["id"]
-        image_size, image_quality = self.config.get_model_param()
-        image_complexity = self.config.get_complexity()
+        configured_size, configured_quality = self.config.get_model_param()
+        generation_options = GenerationOptions(
+            size=configured_size,
+            quality=configured_quality,
+            complexity=self.config.get_complexity(),
+            output_format=OUTPUT_FORMAT_PNG,
+        )
         pending_input_images = []
         try:
             model_name = self.config.get_model_name()
-            image_size, image_quality, image_complexity = self.resolve_generation_options(options)
+            generation_options = self.resolve_generation_options(options)
             pending_input_images = self.resolve_input_images(options)
+            if (
+                generation_options.output_format == OUTPUT_FORMAT_GIF
+                and any(image.get("mask_path") for image in pending_input_images)
+            ):
+                raise ValueError(
+                    "アニメーションGIFでは範囲指定編集を利用できません。"
+                    "編集範囲を解除してから生成してください。"
+                )
             if options is not None:
-                self.update_generation_options(image_size, image_quality)
+                self.update_generation_options(generation_options)
             image_b64, revised_prompt, elapsed_time, token_usage = self.gen_image(
                 prompt,
-                size=image_size,
-                quality=image_quality,
-                complexity=image_complexity,
+                size=generation_options.size,
+                quality=generation_options.quality,
+                complexity=generation_options.complexity,
                 input_image_paths=[
                     pending_input_image["path"]
                     for pending_input_image in pending_input_images
@@ -698,13 +823,19 @@ class IndexService:
                     pending_input_images[0].get("mask_path")
                     if pending_input_images else None
                 ),
+                output_format=generation_options.output_format,
+                frame_count=generation_options.frame_count,
+                frame_duration_ms=generation_options.frame_duration_ms,
             )
             cost_estimate = self.pricing.estimate(
                 api_type,
                 model_name,
                 token_usage,
             )
-            image_path = self.save_image(image_b64)
+            image_path = self.save_image(
+                image_b64,
+                generation_options.output_format,
+            )
             image_filename = os.path.basename(image_path)
             thumbnail_path = self.save_resized_image(image_path)
             thumbnail_filename = os.path.basename(thumbnail_path)
@@ -717,8 +848,8 @@ class IndexService:
                 revised_prompt,
                 api_type,
                 model_name,
-                image_size,
-                image_quality,
+                generation_options.size,
+                generation_options.quality,
                 True,
                 elapsed_time,
                 image_filename,
@@ -727,17 +858,26 @@ class IndexService:
                 token_usage=token_usage,
                 cost_estimate=cost_estimate,
                 image_complexity=(
-                    image_complexity
+                    generation_options.complexity
                     if supports_complexity(self.config.model["id"])
                     else ""
                 ),
+                output_format=generation_options.output_format,
+                frame_count=generation_options.frame_count,
+                frame_duration_ms=generation_options.frame_duration_ms,
             )
             session = self.session_manager.get_current_session()
             session.add_entry(entry)
             session.save_to_file()
             ImageGenerationLogger.log(entry)
             entry_dict = entry.to_dict()
-            entry_dict["image_base64"] = image_b64
+            if os.path.isfile(thumbnail_path):
+                with open(thumbnail_path, "rb") as thumbnail_file:
+                    entry_dict["image_base64"] = base64.b64encode(
+                        thumbnail_file.read()
+                    ).decode("ascii")
+            else:
+                entry_dict["image_base64"] = image_b64
             self.add_input_image_previews(entry_dict)
             for pending_input_image in pending_input_images:
                 self.release_input_image(pending_input_image["id"])
@@ -769,8 +909,8 @@ class IndexService:
                 "",
                 api_type,
                 model_name,
-                image_size,
-                image_quality,
+                generation_options.size,
+                generation_options.quality,
                 False,
                 0.0,
                 "",
@@ -778,10 +918,13 @@ class IndexService:
                 str(e),
                 input_images=input_images,
                 image_complexity=(
-                    image_complexity
+                    generation_options.complexity
                     if supports_complexity(self.config.model["id"])
                     else ""
                 ),
+                output_format=generation_options.output_format,
+                frame_count=generation_options.frame_count,
+                frame_duration_ms=generation_options.frame_duration_ms,
             )
             session = self.session_manager.get_current_session()
             session.add_entry(entry)
@@ -1014,7 +1157,13 @@ class IndexService:
 
         try:
             copy_image_to_clipboard(image_path)
-            return {"success": True}
+            return {
+                "success": True,
+                "first_frame_only": (
+                    getattr(entry, "output_format", OUTPUT_FORMAT_PNG)
+                    == OUTPUT_FORMAT_GIF
+                ),
+            }
         except Exception as e:
             return {
                 "success": False,
@@ -1136,8 +1285,10 @@ class IndexService:
             raise ValueError("画像名を文字列で入力してください。")
 
         normalized_name = image_name.strip()
-        if normalized_name.lower().endswith(".png"):
-            normalized_name = normalized_name[:-4].rstrip()
+        for extension in (".png", ".gif"):
+            if normalized_name.lower().endswith(extension):
+                normalized_name = normalized_name[:-len(extension)].rstrip()
+                break
         if not normalized_name:
             return ""
         if len(normalized_name) > cls.MAX_IMAGE_NAME_LENGTH:

@@ -1,6 +1,6 @@
 # DalleCraft
 #
-# Copyright (c) 2025 led-mirage
+# Copyright (c) 2025-2026 led-mirage
 # このソースコードは MITライセンス の下でライセンスされています。
 # ライセンスの詳細については、このプロジェクトのLICENSEファイルを参照してください。
 
@@ -12,7 +12,7 @@ LOG_DIR = "logs"
 
 
 class SessionEntry:
-    def __init__(self, prompt, revised_prompt, api_type, model_name, image_size, image_quality, success, elapsed_time, image_filename, thumbnail_filename, error_info=None, timestamp=None, input_images=None, token_usage=None, cost_estimate=None, favorite=False, image_name="", image_complexity=""):
+    def __init__(self, prompt, revised_prompt, api_type, model_name, image_size, image_quality, success, elapsed_time, image_filename, thumbnail_filename, error_info=None, timestamp=None, input_images=None, token_usage=None, cost_estimate=None, favorite=False, image_name="", image_complexity="", output_format="png", frame_count=None, frame_duration_ms=None):
         self.id = 0
         self.timestamp = datetime.now() if timestamp is None else timestamp
         self.prompt = prompt
@@ -32,6 +32,11 @@ class SessionEntry:
         self.cost_estimate = cost_estimate
         self.favorite = bool(favorite)
         self.image_name = image_name
+        self.output_format = "gif" if output_format == "gif" else "png"
+        self.frame_count = frame_count if self.output_format == "gif" else None
+        self.frame_duration_ms = (
+            frame_duration_ms if self.output_format == "gif" else None
+        )
 
     def get_export_filename(self) -> str:
         if not self.image_name:
@@ -50,6 +55,10 @@ class SessionEntry:
             "image_size": self.image_size,
             "image_quality": self.image_quality,
             "image_complexity": self.image_complexity,
+            "output_format": self.output_format,
+            "mime_type": "image/gif" if self.output_format == "gif" else "image/png",
+            "frame_count": self.frame_count,
+            "frame_duration_ms": self.frame_duration_ms,
             "success": self.success,
             "elapsed_time": self.elapsed_time,
             "image_filename": self.image_filename,
@@ -84,6 +93,9 @@ class SessionEntry:
             cost_estimate=data.get("cost_estimate"),
             favorite=data.get("favorite", False),
             image_name=data.get("image_name", ""),
+            output_format=data.get("output_format", "png"),
+            frame_count=data.get("frame_count"),
+            frame_duration_ms=data.get("frame_duration_ms"),
         )
         entry.id = data.get("id", 0)
         entry.timestamp = datetime.fromisoformat(data["timestamp"])

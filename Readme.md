@@ -36,10 +36,12 @@ OpenAI API、Microsoft Foundryに対応しています。GPT Image 2.5 / 2.6のF
 - テキストプロンプトからGPT Image 2.5 / 2.6による画像を生成
 - GPT Image 2.5 / 2.6のFlareとSunburstを切り替えて利用可能
 - GPT Image 2.6の生成前の計画量（Low、Medium、High）を設定可能
+- GPT Image 2.6によるアニメーションGIF生成に対応（フレーム数・間隔・画質を指定可能）
 - OpenAI APIとMicrosoft Foundryに対応
 - `Ctrl+V`またはドラッグ＆ドロップで参照画像を最大2枚添付した画像生成に対応
 - 添付直後の1枚目の参照画像に、ブラシで編集範囲を指定して生成可能
 - メイン画面から解像度と画質を変更できるクイック設定
+- 静止画とアニメーションGIFをメイン画面から切り替え可能
 - 生成画像の右クリックメニューから画像をクリップボードへコピー
 - セッションログの添付画像を右クリックして、コピー・保存・入力画像として再利用・画像情報の確認
 - 生成画像の右上にある星ボタンでお気に入りを登録・解除
@@ -126,6 +128,8 @@ OpenAI API、Microsoft Foundryに対応しています。GPT Image 2.5 / 2.6のF
 
 幅と高さは16の倍数、アスペクト比は1:3から3:1、各辺は3840px以下、総画素数は655,360から8,294,400の範囲で指定する必要があります。設定を変更した場合はDalleCraftを再起動してください。
 
+アニメーションGIFはGPT Image 2.6でのみ利用できます。GIF生成時の解像度は`auto`に固定され、フレーム数は2～16、フレーム間隔は20～2000msの範囲で10ms単位に指定できます。PNG、JPEG、WebPの静止参照画像は利用できますが、マスクによる範囲指定編集と生成済みGIFの再編集には対応していません。
+
 <div class="page"/>
 
 ## 💎 実行方法
@@ -179,9 +183,9 @@ Microsoft Foundryには、Global Standardの公開料金を基にした概算単
 
 誤認問題が解決できるのが一番いいのですが、いい方法が見つかっていないので申し訳ありませんがご了承ください。
 
-VirusTotalでのチェック結果は[ここ](https://www.virustotal.com/gui/file/9dad75122d3303d69efb89560a7a11f992ea8bd96ec6c31105044904410cdaa9/detection)で確認できます（2026/12/18 v2.13.0）
+VirusTotalでのチェック結果は[ここ](https://www.virustotal.com/gui/file/be282e2601896becbaaa0060a3af92515b7300c2398390c941de280a1b7bc339/detection)で確認できます（2026/12/20 v2.14.0）
 
-68個中1個のアンチウィルスエンジンで検出
+69個中1個のアンチウィルスエンジンで検出
 
 <div class="page"/>
 
@@ -191,7 +195,7 @@ VirusTotalでのチェック結果は[ここ](https://www.virustotal.com/gui/fil
 ホームページ： https://github.com/r0x0r/pywebview  
 ライセンス：  BSD-3-Clause license  
 
-### 🔖 openai 3.46.0
+### 🔖 openai 3.74.1
 ホームページ： https://github.com/openai/openai-python  
 ライセンス： Apache License 2.0  
 
@@ -226,6 +230,12 @@ VirusTotalでのチェック結果は[ここ](https://www.virustotal.com/gui/fil
 <div class="page"/>
 
 ## 💎 バージョン履歴
+
+### 2.14.0 (2026/12/20)
+
+- GPT Image 2.6によるアニメーションGIF生成に対応
+- openaiライブラリのバージョンを3.74.1に更新
+- Pythonからの実行時もウィンドウ左上にアプリアイコンを表示するように変更
 
 ### 2.13.0 (2026/12/18)
 

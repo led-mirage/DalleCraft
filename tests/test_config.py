@@ -127,6 +127,27 @@ class ConfigTest(unittest.TestCase):
 
         self.assertEqual("gpt-image-2.6-flare", config.model["id"])
         self.assertEqual("high", config.model["complexity"])
+        self.assertEqual("png", config.model["output_format"])
+        self.assertEqual(("auto", 9, 200), config.get_gif_param())
+
+    def test_loads_gif_generation_settings(self):
+        data = {
+            "model": {
+                "id": "gpt-image-2.6-flare",
+                "output_format": "gif",
+                "gif": {
+                    "quality": "high",
+                    "frame_count": 12,
+                    "frame_duration_ms": 150,
+                },
+            },
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            config = Config(self.write_config(directory, data))
+
+        self.assertEqual("gif", config.model["output_format"])
+        self.assertEqual(("high", 12, 150), config.get_gif_param())
 
     def test_loads_custom_size_presets_and_filters_invalid_values(self):
         data = {

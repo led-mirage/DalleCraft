@@ -32,3 +32,10 @@ def supports_complexity(model_id: str) -> bool:
         MODEL_ID_GPT_IMAGE_2_6_FLARE,
         MODEL_ID_GPT_IMAGE_2_6_SUNBURST,
     )
+
+
+def supports_gif_output(model_id: str) -> bool:
+    return model_id in (
+        MODEL_ID_GPT_IMAGE_2_6_FLARE,
+        MODEL_ID_GPT_IMAGE_2_6_SUNBURST,
+    )

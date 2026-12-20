@@ -38,6 +38,8 @@ class SessionEntryTest(unittest.TestCase):
         self.assertFalse(entry.favorite)
         self.assertEqual("", entry.image_name)
         self.assertEqual("", entry.image_complexity)
+        self.assertEqual("png", entry.output_format)
+        self.assertEqual("image/png", entry.to_dict()["mime_type"])
 
     def test_round_trips_image_complexity(self):
         data = self.create_entry_data()
@@ -56,6 +58,23 @@ class SessionEntryTest(unittest.TestCase):
 
         self.assertTrue(entry.favorite)
         self.assertTrue(entry.to_dict()["favorite"])
+
+    def test_round_trips_animated_gif_settings(self):
+        data = self.create_entry_data()
+        data.update({
+            "image_filename": "generated.gif",
+            "output_format": "gif",
+            "frame_count": 9,
+            "frame_duration_ms": 200,
+        })
+
+        entry = SessionEntry.from_dict(data)
+        serialized = entry.to_dict()
+
+        self.assertEqual("gif", entry.output_format)
+        self.assertEqual("image/gif", serialized["mime_type"])
+        self.assertEqual(9, serialized["frame_count"])
+        self.assertEqual(200, serialized["frame_duration_ms"])
 
     def test_round_trips_image_name_and_builds_export_filename(self):
         data = self.create_entry_data()

@@ -32,6 +32,22 @@ class IndexServiceTest(unittest.TestCase):
         Image.new("RGB", size, "red").save(buffer, format="PNG")
         return base64.b64encode(buffer.getvalue()).decode("ascii")
 
+    def create_gif_base64(self, size=(8, 8)):
+        buffer = io.BytesIO()
+        frames = [
+            Image.new("RGB", size, "red"),
+            Image.new("RGB", size, "blue"),
+        ]
+        frames[0].save(
+            buffer,
+            format="GIF",
+            save_all=True,
+            append_images=frames[1:],
+            duration=200,
+            loop=0,
+        )
+        return base64.b64encode(buffer.getvalue()).decode("ascii")
+
     def create_mask_base64(self, size=(8, 8), selected=True):
         mask = Image.new("RGBA", size, (255, 255, 255, 255))
         if selected:
@@ -69,6 +85,7 @@ class IndexServiceTest(unittest.TestCase):
     @patch.object(Config, "save")
     def test_generates_with_and_saves_quick_options(self, config_save, log):
         config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        config.model["id"] = "gpt-image-2.6-flare"
         session_manager = SessionManager()
         session = session_manager.create_new_session()
         session.save_to_file = Mock(return_value=True)
@@ -90,7 +107,7 @@ class IndexServiceTest(unittest.TestCase):
 
         result = service.api_gen_image(
             "a test image",
-            {"size": "1536x1024", "quality": "high"},
+            {"output_format": "png", "size": "1536x1024", "quality": "high"},
         )
 
         service.gen_image.assert_called_once_with(
@@ -100,6 +117,9 @@ class IndexServiceTest(unittest.TestCase):
             complexity="high",
             input_image_paths=None,
             mask_path=None,
+            output_format="png",
+            frame_count=None,
+            frame_duration_ms=None,
         )
         config_save.assert_called_once_with("config.json")
         self.assertEqual("1536x1024", config.model["size"])
@@ -121,10 +141,99 @@ class IndexServiceTest(unittest.TestCase):
 
         result = service.api_gen_image(
             "a test image",
-            {"size": "invalid", "quality": "high"},
+            {"output_format": "png", "size": "invalid", "quality": "high"},
         )
 
         self.assertIn("未対応の解像度", result["error_info"])
+        service.gen_image.assert_not_called()
+        config_save.assert_not_called()
+
+    @patch("services.index_service.ImageGenerationLogger.log")
+    @patch.object(Config, "save")
+    def test_generates_animated_gif_with_quick_options(self, config_save, log):
+        config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        config.model["id"] = "gpt-image-2.6-flare"
+        session_manager = SessionManager()
+        session = session_manager.create_new_session()
+        session.save_to_file = Mock(return_value=True)
+        service = self.create_service(config, session_manager)
+        service.gen_image = Mock(return_value=("Z2lm", "", 2.5, {}))
+        service.save_image = Mock(return_value="images/generated.gif")
+        service.save_resized_image = Mock(
+            return_value="images/generated_thumbnail.png"
+        )
+
+        result = service.api_gen_image(
+            "a looping animation",
+            {
+                "output_format": "gif",
+                "size": "2048x1152",
+                "quality": "low",
+                "frame_count": 6,
+                "frame_duration_ms": 150,
+            },
+        )
+
+        service.gen_image.assert_called_once_with(
+            "a looping animation",
+            size="auto",
+            quality="low",
+            complexity="high",
+            input_image_paths=None,
+            mask_path=None,
+            output_format="gif",
+            frame_count=6,
+            frame_duration_ms=150,
+        )
+        service.save_image.assert_called_once_with("Z2lm", "gif")
+        self.assertEqual("gif", config.model["output_format"])
+        self.assertEqual(("low", 6, 150), config.get_gif_param())
+        self.assertEqual("gif", result["output_format"])
+        self.assertEqual("image/gif", result["mime_type"])
+        self.assertEqual("auto", result["image_size"])
+        self.assertEqual(6, result["frame_count"])
+        config_save.assert_called_once_with("config.json")
+        log.assert_called_once()
+
+    def test_rejects_gif_output_for_gpt_image_2_5(self):
+        config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        config.model["id"] = "gpt-image-2.5-flare"
+        service = self.create_service(config)
+
+        with self.assertRaisesRegex(ValueError, "GPT Image 2.6"):
+            service.resolve_generation_options({"output_format": "gif"})
+
+    @patch.object(Config, "save")
+    def test_rejects_masked_reference_for_gif_output(self, config_save):
+        config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        config.model["id"] = "gpt-image-2.6-flare"
+        session_manager = SessionManager()
+        session_manager.create_new_session()
+        service = self.create_service(config, session_manager)
+        registered = service.api_register_input_image({
+            "filename": "source.png",
+            "source": "drop",
+            "mime_type": "image/png",
+            "image_base64": self.create_png_base64(),
+        })
+        service.api_set_input_image_mask(
+            registered["input_image_id"],
+            self.create_mask_base64(),
+        )
+        service.gen_image = Mock()
+
+        result = service.api_gen_image(
+            "animate this image",
+            {
+                "output_format": "gif",
+                "quality": "auto",
+                "frame_count": 9,
+                "frame_duration_ms": 200,
+                "input_image_ids": [registered["input_image_id"]],
+            },
+        )
+
+        self.assertIn("範囲指定編集", result["error_info"])
         service.gen_image.assert_not_called()
         config_save.assert_not_called()
 
@@ -134,7 +243,12 @@ class IndexServiceTest(unittest.TestCase):
         service = self.create_service(config)
 
         result = service.api_update_generation_options(
-            {"size": "1024x1536", "quality": "max", "complexity": "low"}
+            {
+                "output_format": "png",
+                "size": "1024x1536",
+                "quality": "max",
+                "complexity": "low",
+            }
         )
 
         self.assertTrue(result["success"])
@@ -148,12 +262,14 @@ class IndexServiceTest(unittest.TestCase):
         config = Config(Path(__file__).resolve().parents[1] / "config.json")
         service = self.create_service(config)
 
-        self.assertEqual(
-            ("1536x864", "auto", "high"),
-            service.resolve_generation_options(
-                {"size": "1536 × 864", "quality": "auto"}
-            ),
+        resolved = service.resolve_generation_options(
+            {"output_format": "png", "size": "1536 × 864", "quality": "auto"}
         )
+
+        self.assertEqual("1536x864", resolved.size)
+        self.assertEqual("auto", resolved.quality)
+        self.assertEqual("high", resolved.complexity)
+        self.assertEqual("png", resolved.output_format)
 
     @patch.object(Config, "save")
     def test_adds_selected_custom_size_to_presets(self, config_save):
@@ -161,7 +277,7 @@ class IndexServiceTest(unittest.TestCase):
         service = self.create_service(config)
 
         result = service.api_update_generation_options(
-            {"size": "1536x864", "quality": "auto"}
+            {"output_format": "png", "size": "1536x864", "quality": "auto"}
         )
 
         self.assertTrue(result["success"])
@@ -283,6 +399,20 @@ class IndexServiceTest(unittest.TestCase):
         self.assertTrue(result["preview_base64"])
         self.assertIn(result["input_image_id"], service._pending_input_images)
 
+    def test_rejects_generated_gif_as_edit_reference(self):
+        config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        session_manager = Mock()
+        session_manager.get_current_session.return_value.find_entry.return_value = Mock(
+            image_filename="generated.gif",
+            output_format="gif",
+        )
+        service = self.create_service(config, session_manager)
+
+        result = service.api_prepare_image_edit(1)
+
+        self.assertFalse(result["success"])
+        self.assertIn("アニメーションGIF", result["error_info"])
+
     def test_rejects_edit_when_generated_image_is_missing(self):
         config = Config(Path(__file__).resolve().parents[1] / "config.json")
         session_manager = Mock()
@@ -314,7 +444,48 @@ class IndexServiceTest(unittest.TestCase):
                 result = service.api_copy_image(1)
 
         self.assertTrue(result["success"])
+        self.assertFalse(result["first_frame_only"])
         copy_image.assert_called_once_with(str(image_path))
+
+    @patch("services.index_service.copy_image_to_clipboard")
+    def test_copies_only_first_frame_of_generated_gif(self, copy_image):
+        config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        session_manager = SessionManager()
+        session = session_manager.create_new_session()
+        entry = SessionEntry(
+            "prompt", "", "openai", "gpt-image-2.6-flare", "auto",
+            "auto", True, 1.0, "generated.gif", "generated_thumbnail.png",
+            output_format="gif", frame_count=9, frame_duration_ms=200,
+        )
+        session.add_entry(entry)
+        service = self.create_service(config, session_manager)
+
+        with tempfile.TemporaryDirectory() as image_dir:
+            image_path = Path(image_dir) / "generated.gif"
+            image_path.write_bytes(base64.b64decode(self.create_gif_base64()))
+            with patch("services.index_service.IMAGE_DIR", image_dir):
+                result = service.api_copy_image(entry.id)
+
+        self.assertTrue(result["success"])
+        self.assertTrue(result["first_frame_only"])
+        copy_image.assert_called_once_with(str(image_path))
+
+    def test_saves_gif_and_creates_static_png_thumbnail(self):
+        config = Config(Path(__file__).resolve().parents[1] / "config.json")
+        service = self.create_service(config)
+
+        with tempfile.TemporaryDirectory() as image_dir:
+            with patch("services.index_service.IMAGE_DIR", image_dir):
+                image_path = service.save_image(self.create_gif_base64(), "gif")
+                thumbnail_path = service.save_resized_image(image_path)
+
+            self.assertTrue(image_path.endswith(".gif"))
+            self.assertTrue(thumbnail_path.endswith("_thumbnail.png"))
+            with Image.open(image_path) as animation:
+                self.assertEqual(2, animation.n_frames)
+            with Image.open(thumbnail_path) as thumbnail:
+                self.assertEqual("PNG", thumbnail.format)
+                self.assertEqual(1, getattr(thumbnail, "n_frames", 1))
 
     @patch("services.index_service.copy_image_to_clipboard")
     def test_copies_session_input_image_to_clipboard(self, copy_image):
@@ -525,6 +696,7 @@ class IndexServiceTest(unittest.TestCase):
         result = service.api_gen_image(
             "edit this image",
             {
+                "output_format": "png",
                 "size": config.model["size"],
                 "quality": config.model["quality"],
                 "input_image_ids": [registered["input_image_id"]],
@@ -538,6 +710,9 @@ class IndexServiceTest(unittest.TestCase):
             complexity=config.model["complexity"],
             input_image_paths=[pending_path],
             mask_path=None,
+            output_format="png",
+            frame_count=None,
+            frame_duration_ms=None,
         )
         self.assertEqual("source.png", result["input_images"][0]["original_name"])
         self.assertNotIn(registered["input_image_id"], service._pending_input_images)
@@ -578,6 +753,7 @@ class IndexServiceTest(unittest.TestCase):
         result = service.api_gen_image(
             "change only the selected area",
             {
+                "output_format": "png",
                 "size": config.model["size"],
                 "quality": config.model["quality"],
                 "input_image_ids": [registered["input_image_id"]],
@@ -591,6 +767,9 @@ class IndexServiceTest(unittest.TestCase):
             complexity=config.model["complexity"],
             input_image_paths=[pending["path"]],
             mask_path=pending["mask_path"],
+            output_format="png",
+            frame_count=None,
+            frame_duration_ms=None,
         )
         self.assertTrue(result["input_images"][0]["has_mask"])
         log.assert_called_once()
@@ -628,6 +807,7 @@ class IndexServiceTest(unittest.TestCase):
         result = service.api_gen_image(
             "edit the first image using the second image",
             {
+                "output_format": "png",
                 "size": config.model["size"],
                 "quality": config.model["quality"],
                 "input_image_ids": input_ids,
@@ -641,6 +821,9 @@ class IndexServiceTest(unittest.TestCase):
             complexity=config.model["complexity"],
             input_image_paths=pending_paths,
             mask_path=None,
+            output_format="png",
+            frame_count=None,
+            frame_duration_ms=None,
         )
         self.assertEqual(
             ["first.png", "second.png"],

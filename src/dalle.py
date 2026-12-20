@@ -104,17 +104,23 @@ class GPTImageClient:
         size: str = IMAGE_SIZE_AUTO,
         quality: str = IMAGE_QUALITY_AUTO,
         complexity: str | None = None,
+        output_format: str = "png",
+        frame_count: int | None = None,
+        frame_duration_ms: int | None = None,
     ) -> tuple[str, str, dict]:
         generate_options = {
             "model": self.model,
             "prompt": prompt,
             "size": size,
             "quality": quality,
-            "output_format": "png",
+            "output_format": output_format,
             "n": 1,
         }
         if complexity is not None:
             generate_options["complexity"] = complexity
+        if output_format == "gif":
+            generate_options["frame_count"] = frame_count
+            generate_options["frame_duration_ms"] = frame_duration_ms
         response = self.client.images.generate(**generate_options)
 
         image = response.data[0]
@@ -134,10 +140,15 @@ class GPTImageClient:
         quality: str = IMAGE_QUALITY_AUTO,
         complexity: str | None = None,
         mask_path: str | None = None,
+        output_format: str = "png",
+        frame_count: int | None = None,
+        frame_duration_ms: int | None = None,
     ) -> tuple[str, str, dict]:
         paths = [image_paths] if isinstance(image_paths, str) else list(image_paths)
         if not paths:
             raise ValueError("入力画像が指定されていません。")
+        if output_format == "gif" and mask_path:
+            raise ValueError("アニメーションGIFでは範囲指定編集を利用できません。")
         api_prompt = prompt
         if mask_path:
             api_prompt = (
@@ -160,11 +171,14 @@ class GPTImageClient:
                 "size": size,
                 "quality": quality,
                 "background": "opaque",
-                "output_format": "png",
+                "output_format": output_format,
                 "n": 1,
             }
             if complexity is not None:
                 edit_options["complexity"] = complexity
+            if output_format == "gif":
+                edit_options["frame_count"] = frame_count
+                edit_options["frame_duration_ms"] = frame_duration_ms
             if mask_path:
                 edit_options["mask"] = stack.enter_context(open(mask_path, "rb"))
 
