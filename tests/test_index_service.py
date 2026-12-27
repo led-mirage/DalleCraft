@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import os
 import sys
 import tempfile
@@ -12,9 +13,9 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from config import Config
-from session import SessionEntry, SessionManager
+from session import Session, SessionEntry, SessionManager
 from app_const import IMAGE_DIR
-from services.index_service import INPUT_IMAGE_DIR, IndexService
+from services.index_service import INPUT_IMAGE_DIR, SESSION_PREVIEW_FOLDER, IndexService
 
 
 class IndexServiceTest(unittest.TestCase):
@@ -1038,6 +1039,7 @@ class IndexServiceTest(unittest.TestCase):
             [
                 call("generated.png"),
                 call("generated_thumbnail.png"),
+                call("generated.png.webp", os.path.join(IMAGE_DIR, SESSION_PREVIEW_FOLDER)),
                 call("input.png", INPUT_IMAGE_DIR),
                 call("input.png", IMAGE_DIR),
                 call("input_thumbnail.png", INPUT_IMAGE_DIR),
@@ -1047,6 +1049,162 @@ class IndexServiceTest(unittest.TestCase):
             ],
             service.remove_managed_file.call_args_list,
         )
+
+    def test_lists_sessions_in_pages_without_loading_images(self):
+        manager = SessionManager()
+        current = manager.create_new_session()
+        service = self.create_service(None, manager)
+        with tempfile.TemporaryDirectory() as log_dir, patch("session.LOG_DIR", log_dir):
+            for index in range(25):
+                current.logfile_name = f"Session_{index}.json"
+                current.session_name = f"Session {index}"
+                self.assertTrue(current.save_to_file())
+                timestamp = 1_700_000_000 + index
+                os.utime(Path(log_dir) / current.logfile_name, (timestamp, timestamp))
+            (Path(log_dir) / "Session_broken.json").write_text("{", encoding="utf-8")
+
+            with patch("services.index_service.Image.open") as open_image:
+                first = service.api_list_sessions()
+                second = service.api_list_sessions(first["next_offset"])
+
+        self.assertEqual(24, len(first["sessions"]))
+        self.assertEqual("Session 24", first["sessions"][0]["name"])
+        self.assertTrue(first["sessions"][0]["is_current"])
+        self.assertEqual("Session 1", first["sessions"][-1]["name"])
+        self.assertEqual(["Session 0"], [row["name"] for row in second["sessions"]])
+        self.assertIsNone(second["next_offset"])
+        open_image.assert_not_called()
+
+    def test_session_previews_prioritize_recent_favorites_and_reuse_cache(self):
+        manager = SessionManager()
+        session = manager.create_new_session()
+        service = self.create_service(None, manager)
+        with (
+            tempfile.TemporaryDirectory() as log_dir,
+            tempfile.TemporaryDirectory() as image_dir,
+            patch("session.LOG_DIR", log_dir),
+            patch("services.index_service.IMAGE_DIR", image_dir),
+        ):
+            for color, favorite in (
+                ("red", True), ("green", True), ("purple", False),
+                ("blue", False), ("yellow", False), ("missing", True),
+            ):
+                filename = f"{color}.png"
+                if color != "missing":
+                    Image.new("RGB", (300, 150), color).save(Path(image_dir) / filename)
+                session.add_entry(SessionEntry(
+                    "prompt", "", "openai", "model", "", "", True, 1.0, filename, "", favorite=favorite,
+                ))
+            self.assertTrue(session.save_to_file())
+
+            previews = service.api_get_session_previews(session.logfile_name)
+            with patch("services.index_service.Image.open") as open_image:
+                self.assertEqual(previews, service.api_get_session_previews(session.logfile_name))
+                open_image.assert_not_called()
+
+            self.assertEqual(3, len(previews))
+            with patch("services.index_service.Image.open", wraps=Image.open) as open_image:
+                four_previews = service.api_get_session_previews(session.logfile_name, 4)
+                open_image.assert_called_once_with(str(Path(image_dir) / "blue.png"))
+            self.assertEqual(4, len(four_previews))
+            self.assertEqual(previews, four_previews[:3])
+            with patch("services.index_service.Image.open", wraps=Image.open) as open_image:
+                five_previews = service.api_get_session_previews(session.logfile_name, 5)
+                open_image.assert_called_once_with(str(Path(image_dir) / "purple.png"))
+            self.assertEqual(5, len(five_previews))
+            self.assertEqual(four_previews, five_previews[:4])
+            with self.assertRaises(ValueError):
+                service.api_get_session_previews(session.logfile_name, 6)
+
+            expected_colors = [(0, 128, 0), (255, 0, 0), (255, 255, 0), (0, 0, 255), (128, 0, 128)]
+            for data, expected in zip(five_previews, expected_colors):
+                with Image.open(io.BytesIO(base64.b64decode(data))) as preview:
+                    self.assertEqual("WEBP", preview.format)
+                    self.assertEqual((160, 80), preview.size)
+                    for channel, expected_channel in zip(preview.getpixel((80, 40)), expected):
+                        self.assertAlmostEqual(expected_channel, channel, delta=5)
+
+    def test_opens_saved_session_even_when_an_output_is_missing(self):
+        manager = SessionManager()
+        current = manager.create_new_session()
+        target = Session()
+        target.logfile_name = "Session_target.json"
+        target.add_entry(SessionEntry(
+            "missing output", "", "openai", "model", "", "", True, 1.0, "missing.png", "",
+        ))
+        target.add_entry(SessionEntry(
+            "following entry", "", "openai", "model", "", "", False, 1.0, "", "", error_info="error",
+        ))
+        service = self.create_service(None, manager)
+        service.window = Mock()
+        with tempfile.TemporaryDirectory() as log_dir, patch("session.LOG_DIR", log_dir):
+            self.assertTrue(target.save_to_file())
+            self.assertFalse(service.api_open_session("../Session_target.json"))
+            self.assertIs(current, manager.get_current_session())
+            self.assertTrue(service.api_open_session(target.logfile_name))
+
+        self.assertEqual(target.logfile_name, manager.get_current_session().logfile_name)
+        service.window.set_window_title.assert_called_once_with(target.logfile_name)
+        scripts = [call.args[0] for call in service.window.evaluate_js.call_args_list]
+        entries = [json.loads(script[len("addEntry("):-1]) for script in scripts if script.startswith("addEntry(")]
+        self.assertEqual(["missing output", "following entry"], [entry["prompt"] for entry in entries])
+        self.assertEqual("", entries[0]["image_base64"])
+
+    def test_renames_saved_session_without_switching_or_rewriting_history_fields(self):
+        manager = SessionManager()
+        current = manager.create_new_session()
+        current.session_name = "現在のセッション"
+        service = self.create_service(None, manager)
+        historical = Session()
+        historical.logfile_name = "Session_history.json"
+        with tempfile.TemporaryDirectory() as log_dir, patch("session.LOG_DIR", log_dir):
+            self.assertTrue(historical.save_to_file())
+            before = Session.read_log(historical.logfile_name)
+            before["legacy_field"] = {"preserve": True}
+            path = Path(log_dir) / historical.logfile_name
+            path.write_text(json.dumps(before), encoding="utf-8")
+
+            result = service.api_rename_session(historical.logfile_name, "  過去の作業  ")
+            after = Session.read_log(historical.logfile_name)
+
+        self.assertEqual({"success": True, "name": "過去の作業", "saved_at": after["saved_at"]}, result)
+        self.assertEqual(dict(before, session_name="過去の作業", saved_at=result["saved_at"]), after)
+        self.assertIs(current, manager.get_current_session())
+        self.assertEqual("現在のセッション", current.session_name)
+
+    def test_renames_current_session_and_returns_the_main_view_name(self):
+        manager = SessionManager()
+        current = manager.create_new_session()
+        service = self.create_service(None, manager)
+        with tempfile.TemporaryDirectory() as log_dir, patch("session.LOG_DIR", log_dir):
+            self.assertTrue(current.save_to_file())
+
+            renamed = service.api_rename_session(current.logfile_name, "新しい名前")
+            self.assertEqual("新しい名前", current.session_name)
+            self.assertEqual("新しい名前", renamed["current_name"])
+            self.assertEqual(current.saved_at.isoformat(), renamed["saved_at"])
+
+            cleared = service.api_rename_session(current.logfile_name, "   ")
+            self.assertEqual("DalleCraft", cleared["current_name"])
+            self.assertEqual("", cleared["name"])
+            self.assertEqual("", current.session_name)
+            self.assertEqual("", Session.read_log(current.logfile_name)["session_name"])
+
+    def test_failed_session_rename_preserves_saved_and_current_name(self):
+        manager = SessionManager()
+        current = manager.create_new_session()
+        current.session_name = "元の名前"
+        service = self.create_service(None, manager)
+        with tempfile.TemporaryDirectory() as log_dir, patch("session.LOG_DIR", log_dir):
+            self.assertTrue(current.save_to_file())
+            before = Session.read_log(current.logfile_name)
+            with patch("session.os.replace", side_effect=PermissionError):
+                result = service.api_rename_session(current.logfile_name, "保存できない名前")
+
+            self.assertEqual({"success": False}, result)
+            self.assertEqual(before, Session.read_log(current.logfile_name))
+            self.assertEqual({"success": False}, service.api_rename_session("../Session_other.json", "New"))
+        self.assertEqual("元の名前", current.session_name)
 
     def test_deleting_entry_keeps_session_usage_history(self):
         config = Config(Path(__file__).resolve().parents[1] / "config.json")

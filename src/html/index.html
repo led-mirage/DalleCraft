@@ -18,6 +18,10 @@
                 <li><button id="next-button" onclick="nextSession()" class="tooltip">
                     <i class="fa-solid fa-forward-step"></i><span class="tooltiptext">次のセッション</span></button>
                 </li>
+                <li><button id="session-history-button" type="button" class="tooltip"
+                            aria-label="セッション一覧" aria-haspopup="dialog">
+                    <i class="fa-solid fa-list" aria-hidden="true"></i><span class="tooltiptext">セッション一覧</span></button>
+                </li>
                 <li><button id="new-button" onclick="newSession()" class="tooltip" style="width: 4rem;">
                     <i class="fa-solid fa-plus"></i><span class="tooltiptext">新しいセッション</span></button>
                 </li>
@@ -264,7 +268,27 @@
     </div>
 </div>
 
+<dialog id="session-history" aria-labelledby="session-history-title">
+    <div class="session-history-header">
+        <h2 id="session-history-title">セッション一覧</h2>
+        <div class="session-history-header-actions">
+            <div class="session-history-layout" role="group" aria-label="表示する列数">
+                <button type="button" data-session-history-columns="2" aria-pressed="false">2列</button>
+                <button type="button" data-session-history-columns="3" aria-pressed="true">3列</button>
+            </div>
+            <button id="session-history-close" type="button" aria-label="閉じる" autofocus>&times;</button>
+        </div>
+    </div>
+    <p id="session-history-status" role="status" hidden></p>
+    <div id="session-history-scroll" class="session-history-scroll">
+        <div id="session-history-grid" class="session-history-grid" data-columns="3"></div>
+        <div id="session-history-end" aria-hidden="true"></div>
+        <button id="session-history-retry" type="button" hidden>再試行</button>
+    </div>
+</dialog>
+
 <script src="js/image-size.js"></script>
+<script src="js/session-history.js"></script>
 <script>
 const MAX_INPUT_IMAGES = 2;
 let pendingInputImages = [];
@@ -1083,6 +1107,7 @@ async function initComponents() {
     }
     initQuickSettings(config.model);
     initCurrentApiType(config.api_type);
+    restoreSessionHistoryColumns(config.system.session_history_columns);
 }
 
 // 現在使用中のAPI種別を表示する
@@ -2540,7 +2565,11 @@ function setSessionName(name) {
 function addEntry(entry) {
     addCard(entry.id, entry.prompt, entry.input_images || []);
     if (entry.success) {
-        addImage(entry);
+        if (entry.image_base64) {
+            addImage(entry);
+        } else {
+            addErrorInfo("画像ファイルを読み込めませんでした。");
+        }
     }
     else {
         addErrorInfo(entry.error_info);

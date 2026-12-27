@@ -100,8 +100,8 @@ OpenAI API、Microsoft Foundryに対応しています。GPT Image 2.5 / 2.6のF
     ```
 3. 仮想環境を作成し、アクティベートします（推奨）：
     ```
-    python -m venv venv
-    .\venv\scripts\activate
+    python -m venv .venv
+    .\.venv\scripts\activate
     ```
 4. 必要なライブラリをインストールします：
     ```
@@ -183,9 +183,9 @@ Microsoft Foundryには、Global Standardの公開料金を基にした概算単
 
 誤認問題が解決できるのが一番いいのですが、いい方法が見つかっていないので申し訳ありませんがご了承ください。
 
-VirusTotalでのチェック結果は[ここ](https://www.virustotal.com/gui/file/be282e2601896becbaaa0060a3af92515b7300c2398390c941de280a1b7bc339/detection)で確認できます（2026/12/20 v2.14.0）
+VirusTotalでのチェック結果は[ここ](https://www.virustotal.com/gui/file/012407c4c1794841869b52d14d0ca850cdc8a9aa980ef98d92264e0c65700f6e/detection)で確認できます（2026/12/27 v2.15.0）
 
-69個中1個のアンチウィルスエンジンで検出
+70個中2個のアンチウィルスエンジンで検出
 
 <div class="page"/>
 
@@ -230,6 +230,14 @@ VirusTotalでのチェック結果は[ここ](https://www.virustotal.com/gui/fil
 <div class="page"/>
 
 ## 💎 バージョン履歴
+
+### 2.15.0 (2026/12/27)
+
+- セッション一覧を追加し、サムネイルで過去の作業を確認してカードから該当のセッションを開けるように変更
+- 一覧からセッション名を直接編集できるように変更
+- 一覧の2列表示（各カード最大5枚）と3列表示（最大3枚）を切り替え、最後に選んだ列数を保存
+- 一覧をスクロールすると次のセッションを自動で読み込み、サムネイルは表示に合わせて読み込んでキャッシュ
+- 開発・ビルド環境をPython 3.14.11に更新し、仮想環境のフォルダ名を`.venv`に統一
 
 ### 2.14.0 (2026/12/20)
 
