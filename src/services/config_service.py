@@ -34,6 +34,20 @@ class ConfigService:
     def api_cancel_config(self):
         self.window.open_index_view()
 
+    def api_set_session_history_columns(self, columns: int) -> bool:
+        if not self.config.is_session_history_column_count(columns):
+            return False
+        previous = self.config.system["session_history_columns"]
+        if previous == columns:
+            return True
+        self.config.system["session_history_columns"] = columns
+        try:
+            self.config.save(CONFIG_FILE)
+        except OSError:
+            self.config.system["session_history_columns"] = previous
+            return False
+        return True
+
     def api_submit_config(self, config_dict: dict):
         api_type = config_dict["apiType"]
         if api_type not in ("openai", "foundry"):

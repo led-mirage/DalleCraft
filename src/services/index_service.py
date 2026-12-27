@@ -42,6 +42,7 @@ from model_options import (
 from pricing import PricingConfig
 
 INPUT_IMAGE_DIR = os.path.join(LOG_DIR, "input-images")
+SESSION_PREVIEW_FOLDER = "session-previews"
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,9 @@ class IndexService:
     MAX_EDIT_MASK_BYTES = 4 * 1024 * 1024
     MAX_INPUT_IMAGE_EDGE = 2048
     MAX_IMAGE_NAME_LENGTH = 100
+    SESSION_PAGE_SIZE = 24
+    MAX_SESSION_PREVIEW_COUNT = 5
+    SESSION_PREVIEW_EDGE = 160
     INVALID_IMAGE_NAME_CHARACTERS = set('<>:"/\\|?*')
     WINDOWS_RESERVED_NAMES = {
         "CON", "PRN", "AUX", "NUL",
@@ -600,6 +604,14 @@ class IndexService:
         if entry.success:
             self.remove_managed_file(entry.image_filename)
             self.remove_managed_file(entry.thumbnail_filename)
+            if entry.image_filename:
+                try:
+                    self.remove_managed_file(
+                        f"{entry.image_filename}.webp",
+                        os.path.join(IMAGE_DIR, SESSION_PREVIEW_FOLDER),
+                    )
+                except OSError:
+                    pass  # キャッシュを削除できなくても元画像の削除は完了させる。
         for input_image in entry.input_images:
             for filename in (
                 input_image.get("filename", ""),
@@ -657,6 +669,31 @@ class IndexService:
         resized_img.save(new_file_path, format="PNG")
         return new_file_path
 
+    def get_managed_image_path(self, filename: str) -> str | None:
+        if (
+            not isinstance(filename, str)
+            or not filename
+            or ":" in filename
+            or os.path.basename(filename) != filename
+        ):
+            return None
+        return os.path.join(IMAGE_DIR, filename)
+
+    def read_session_image(self, session: Session, entry: SessionEntry) -> str:
+        thumbnail_path = self.get_managed_image_path(entry.thumbnail_filename)
+        try:
+            if not thumbnail_path or not os.path.isfile(thumbnail_path):
+                original_path = self.get_managed_image_path(entry.image_filename)
+                if not original_path or not os.path.isfile(original_path):
+                    return ""
+                thumbnail_path = self.save_resized_image(original_path)
+                entry.thumbnail_filename = os.path.basename(thumbnail_path)
+                session.save_to_file()
+            with open(thumbnail_path, "rb") as image_file:
+                return base64.b64encode(image_file.read()).decode("ascii")
+        except (OSError, ValueError, Image.DecompressionBombError):
+            return ""
+
     def refresh_view(self, session: Session):
         if session:
             self.window.evaluate_js("clearContents()")
@@ -666,16 +703,7 @@ class IndexService:
                 entry_dict = entry.to_dict()
                 self.add_input_image_previews(entry_dict)
                 if entry.success:
-                    if entry.thumbnail_filename == "":
-                        image_path = os.path.join(IMAGE_DIR, entry.image_filename)
-                        thumbnail_path = self.save_resized_image(image_path)
-                        entry.thumbnail_filename = os.path.basename(thumbnail_path)
-                        session.save_to_file()
-
-                    image_path = os.path.join(IMAGE_DIR, entry.thumbnail_filename)
-                    with open(image_path, "rb") as image_file:
-                        image_b64 = base64.b64encode(image_file.read()).decode("utf-8")
-                        entry_dict["image_base64"] = image_b64
+                    entry_dict["image_base64"] = self.read_session_image(session, entry)
                 self.window.evaluate_js(f"addEntry({json.dumps(entry_dict)})")
             self.window.evaluate_js(
                 f"setSessionUsageHistory({json.dumps(session.get_usage_history())})"
@@ -1369,23 +1397,121 @@ class IndexService:
             "adjusted": entry.image_name != normalized_name,
         }
 
-    def api_prev_session(self):
-        session = self.session_manager.previous_session()
+    def api_list_sessions(self, offset: int = 0) -> dict:
+        if type(offset) is not int or offset < 0:
+            raise ValueError("セッション一覧の開始位置が不正です。")
+        logfiles = self.session_manager.get_logfiles()[::-1]
+        current = self.session_manager.get_current_session()
+        sessions = []
+        while offset < len(logfiles) and len(sessions) < self.SESSION_PAGE_SIZE:
+            filename = logfiles[offset]
+            offset += 1
+            try:
+                data = Session.read_log(filename)
+                created_at = datetime.fromisoformat(data["created_at"])
+                saved_at = datetime.fromisoformat(data["saved_at"])
+                image_count = sum(
+                    bool(entry.get("success") and entry.get("image_filename"))
+                    for entry in data["entries"] if isinstance(entry, dict)
+                )
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            sessions.append({
+                "filename": filename,
+                "name": data.get("session_name"),
+                "created_at": created_at.isoformat(),
+                "saved_at": saved_at.isoformat(),
+                "image_count": image_count,
+                "is_current": current is not None and filename == current.logfile_name,
+            })
+        return {"sessions": sessions, "next_offset": offset if offset < len(logfiles) else None}
+
+    def api_get_session_previews(self, filename: str, limit: int = 3) -> list[str]:
+        if type(limit) is not int or not 1 <= limit <= self.MAX_SESSION_PREVIEW_COUNT:
+            raise ValueError("サムネイルの取得枚数が不正です。")
+        session = self.session_manager.load_session(filename)
+        if session is None:
+            return []
+        entries = (entry for entry in reversed(session.entries) if entry.success and entry.image_filename)
+        previews = []
+        for entry in sorted(entries, key=lambda entry: not entry.favorite):
+            preview = self.get_session_preview(entry)
+            if preview:
+                previews.append(preview)
+                if len(previews) == limit:
+                    break
+        return previews
+
+    def get_session_preview(self, entry: SessionEntry) -> str:
+        image_path = self.get_managed_image_path(entry.image_filename)
+        if image_path is None:
+            return ""
+        cache_dir = os.path.join(IMAGE_DIR, SESSION_PREVIEW_FOLDER)
+        cache_path = os.path.join(cache_dir, f"{entry.image_filename}.webp")
+        source_paths = (self.get_managed_image_path(entry.thumbnail_filename), image_path)
+        for source_path in source_paths:
+            if source_path is None or not os.path.isfile(source_path):
+                continue
+            try:
+                if os.stat(cache_path).st_mtime_ns >= os.stat(source_path).st_mtime_ns:
+                    with open(cache_path, "rb") as cache_file:
+                        return base64.b64encode(cache_file.read()).decode("ascii")
+            except OSError:
+                pass
+            try:
+                with Image.open(source_path) as image:
+                    image.thumbnail((self.SESSION_PREVIEW_EDGE, self.SESSION_PREVIEW_EDGE), Image.Resampling.LANCZOS)
+                    buffer = io.BytesIO()
+                    image.save(buffer, format="WEBP", quality=75)
+            except (OSError, ValueError, Image.DecompressionBombError):
+                continue
+            preview = buffer.getvalue()
+            try:
+                os.makedirs(cache_dir, exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=cache_dir) as temp_dir:
+                    temp_path = os.path.join(temp_dir, "preview.webp")
+                    with open(temp_path, "wb") as cache_file:
+                        cache_file.write(preview)
+                    os.replace(temp_path, cache_path)
+            except OSError:
+                pass  # キャッシュに書き込めなくても一覧には表示する。
+            return base64.b64encode(preview).decode("ascii")
+        return ""
+
+    def show_session(self, session: Session | None) -> bool:
         if session:
             self.window.set_window_title(session.logfile_name)
             self.refresh_view(session)
+            return True
+        return False
+
+    def api_open_session(self, filename: str) -> bool:
+        current = self.session_manager.get_current_session()
+        if current is not None and current.logfile_name == filename:
+            return True
+        return self.show_session(self.session_manager.open_session(filename))
+
+    def api_rename_session(self, filename: str, name: str) -> dict:
+        if not isinstance(name, str):
+            return {"success": False}
+        name = name.strip()
+        saved_at = self.session_manager.rename_saved_session(filename, name)
+        if saved_at is None:
+            return {"success": False}
+        result = {"success": True, "name": name, "saved_at": saved_at.isoformat()}
+        current = self.session_manager.get_current_session()
+        if current is not None and current.logfile_name == filename:
+            result["current_name"] = name or APP_NAME
+        return result
+
+    def api_prev_session(self):
+        self.show_session(self.session_manager.previous_session())
 
     def api_next_session(self):
-        session = self.session_manager.next_session()
-        if session:
-            self.window.set_window_title(session.logfile_name)
-            self.refresh_view(session)
+        self.show_session(self.session_manager.next_session())
 
     def api_new_session(self):
-        session = self.session_manager.create_new_session()
-        if session:
-            self.window.set_window_title(session.logfile_name)
-            self.refresh_view(session)
+        self.show_session(self.session_manager.create_new_session())
 
     def api_delete_entry(self, entry_id: int):
         session = self.session_manager.get_current_session()

@@ -6,6 +6,7 @@
 
 import json
 import os
+import tempfile
 from datetime import datetime
 
 LOG_DIR = "logs"
@@ -181,12 +182,16 @@ class Session:
             print(f"ファイル保存エラー: {str(e)}")
             return False
 
+    @staticmethod
+    def read_log(filename: str) -> dict:
+        path = os.path.join(LOG_DIR, filename)
+        with open(path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+
     @classmethod
     def load_from_file(cls, filename: str) -> "Session | None":
         try:
-            path = os.path.join(LOG_DIR, filename)
-            with open(path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
+            data = cls.read_log(filename)
 
             # バージョンチェック
             file_version = data.get("version", "unknown")
@@ -250,14 +255,57 @@ class SessionManager:
     def get_current_session(self) -> Session:
         return self.current_session
 
+    @staticmethod
+    def is_session_filename(filename: str) -> bool:
+        return (
+            isinstance(filename, str)
+            and filename.startswith("Session_")
+            and filename.endswith(".json")
+            and os.path.basename(filename) == filename
+            and ":" not in filename
+        )
+
+    def load_session(self, filename: str) -> Session | None:
+        if not self.is_session_filename(filename):
+            return None
+        return Session.load_from_file(filename)
+
+    def rename_saved_session(self, filename: str, name: str) -> datetime | None:
+        if not self.is_session_filename(filename):
+            return None
+        try:
+            data = Session.read_log(filename)
+            if not isinstance(data, dict) or "session_name" not in data:
+                return None
+            saved_at = datetime.now()
+            data["session_name"] = name
+            data["saved_at"] = saved_at.isoformat()
+            with tempfile.TemporaryDirectory(dir=LOG_DIR, ignore_cleanup_errors=True) as temp_dir:
+                temp_path = os.path.join(temp_dir, filename)
+                with open(temp_path, "w", encoding="utf-8") as file:
+                    json.dump(data, file, ensure_ascii=False, indent=2)
+                os.replace(temp_path, os.path.join(LOG_DIR, filename))
+        except (OSError, ValueError):
+            return None
+
+        current = self.current_session
+        if current is not None and current.logfile_name == filename:
+            current.session_name = name
+            current.saved_at = saved_at
+        return saved_at
+
+    def open_session(self, filename: str) -> Session | None:
+        session = self.load_session(filename)
+        if session is not None:
+            self.current_session = session
+        return session
+
     def next_session(self) -> Session | None:
         logfiles = self.get_logfiles()
         if self.current_session.logfile_name in logfiles:
             index = logfiles.index(self.current_session.logfile_name)
             if index < len(logfiles) - 1:
-                session = Session.load_from_file(logfiles[index + 1])
-                self.current_session = session
-                return session
+                return self.open_session(logfiles[index + 1])
             else:
                 return None
         else:
@@ -268,16 +316,12 @@ class SessionManager:
         if self.current_session.logfile_name in logfiles:
             index = logfiles.index(self.current_session.logfile_name)
             if index > 0:
-                session = Session.load_from_file(logfiles[index - 1])
-                self.current_session = session
-                return session
+                return self.open_session(logfiles[index - 1])
             else:
                 return None
         else:
             if len(logfiles) > 0:
-                session = Session.load_from_file(logfiles[-1])
-                self.current_session = session
-                return session
+                return self.open_session(logfiles[-1])
             else:
                 return None
 

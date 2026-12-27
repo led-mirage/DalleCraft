@@ -1,6 +1,6 @@
 # DalleCraft
 #
-# Copyright (c) 2025 led-mirage
+# Copyright (c) 2025-2026 led-mirage
 # このソースコードは MITライセンス の下でライセンスされています。
 # ライセンスの詳細については、このプロジェクトのLICENSEファイルを参照してください。
 
@@ -101,6 +101,18 @@ class Api:
     def api_set_image_name(self, entry_id: int, image_name: str) -> dict:
         return self.index_service.api_set_image_name(entry_id, image_name)
 
+    def api_list_sessions(self, offset: int = 0) -> dict:
+        return self.index_service.api_list_sessions(offset)
+
+    def api_get_session_previews(self, filename: str, limit: int = 3) -> list[str]:
+        return self.index_service.api_get_session_previews(filename, limit)
+
+    def api_open_session(self, filename: str) -> bool:
+        return self.index_service.api_open_session(filename)
+
+    def api_rename_session(self, filename: str, name: str) -> dict:
+        return self.index_service.api_rename_session(filename, name)
+
     def api_prev_session(self):
         return self.index_service.api_prev_session()
 
@@ -131,6 +143,9 @@ class Api:
 
     def api_cancel_config(self):
         return self.config_service.api_cancel_config()
+
+    def api_set_session_history_columns(self, columns: int) -> bool:
+        return self.config_service.api_set_session_history_columns(columns)
 
     def api_submit_config(self, config_dict: dict):
         return self.config_service.api_submit_config(config_dict)

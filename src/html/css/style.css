@@ -636,6 +636,286 @@ pre {
     font-weight: bold;
 }
 
+/* セッション一覧 */
+#session-history {
+    width: min(58rem, calc(100% - 2rem));
+    max-height: min(46rem, calc(100% - 2rem));
+    box-sizing: border-box;
+    padding: 0;
+    border: 1px solid #aaa;
+    border-radius: 8px;
+    color: #222;
+    background: #fff;
+    box-shadow: 0 5px 18px rgba(0, 0, 0, 0.3);
+    overflow: hidden;
+}
+
+#session-history[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+#session-history::backdrop {
+    background: rgba(0, 0, 0, 0.5);
+}
+
+.session-history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.75rem 1.25rem;
+    border-bottom: 1px solid #ddd;
+}
+
+.session-history-header h2 {
+    margin: 0;
+    font-size: 1.1rem;
+}
+
+.session-history-header-actions,
+.session-history-layout {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.session-history-header-actions {
+    gap: 0.75rem;
+}
+
+.session-history-layout button {
+    padding: 0.25rem 0.55rem;
+    border: 1px solid #bbb;
+    border-radius: 4px;
+    background: #fff;
+    color: #333;
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.session-history-layout button[aria-pressed="true"] {
+    border-color: #4a82bd;
+    background: #edf5ff;
+    color: #255a8e;
+}
+
+#session-history-close {
+    border: 0;
+    background: transparent;
+    color: #555;
+    font-size: 1.5rem;
+    cursor: pointer;
+}
+
+.session-history-scroll {
+    container: session-history-scroll / inline-size;
+    overflow: auto;
+    min-height: 0;
+    padding: 1rem 1.25rem;
+}
+
+#session-history-status {
+    margin: 0.75rem 1.25rem 0;
+    color: #555;
+}
+
+.session-history-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+}
+
+@container session-history-scroll (min-width: 32rem) {
+    .session-history-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container session-history-scroll (min-width: 48rem) {
+    .session-history-grid[data-columns="3"] {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.session-history-card {
+    container: session-history-card / inline-size;
+    position: relative;
+    min-width: 0;
+    padding: 0.65rem;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+
+.session-history-card:hover,
+.session-history-card.is-current {
+    border-color: #4a82bd;
+    background: #f4f8fc;
+}
+
+.session-history-card-title:focus-visible::after,
+.session-history-edit-name:focus-visible,
+.session-history-layout button:focus-visible,
+#session-history-retry:focus-visible {
+    outline: 2px solid #2563a5;
+    outline-offset: 2px;
+}
+
+.session-history-card-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+}
+
+.session-history-card-title {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.session-history-card-title::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.session-history-card-title:focus-visible {
+    outline: none;
+}
+
+.session-history-name-input,
+.session-history-edit-name {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    border: 1px solid #bbb;
+    border-radius: 4px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+}
+
+.session-history-name-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0 0.3rem;
+}
+
+.session-history-edit-name {
+    flex: none;
+    width: 1.6rem;
+    height: 1.6rem;
+    padding: 0;
+    cursor: pointer;
+}
+
+.session-history-edit-name:hover {
+    border-color: #4a82bd;
+    background: #edf5ff;
+}
+
+.session-history-edit-name:disabled {
+    cursor: wait;
+}
+
+.session-history-current {
+    flex: none;
+    color: #255a8e;
+    font-size: 0.75rem;
+}
+
+.session-history-card-meta {
+    display: block;
+    margin: 0.2rem 0 0.5rem;
+    color: #555;
+    font-size: 0.8rem;
+}
+
+.session-history-previews {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 4.5rem;
+    color: #666;
+    font-size: 0.8rem;
+}
+
+.session-history-previews img {
+    flex: none;
+    box-sizing: border-box;
+    width: 4.5rem;
+    max-width: 100%;
+    height: 4.5rem;
+    border-radius: 4px;
+    background: #eee;
+    object-fit: contain;
+}
+
+.session-history-previews img:nth-child(n+4) {
+    display: none;
+}
+
+@container session-history-card (min-width: 18.75rem) {
+    .session-history-grid[data-columns="2"] .session-history-previews img:nth-child(4) {
+        display: block;
+    }
+}
+
+@container session-history-card (min-width: 23.5rem) {
+    .session-history-grid[data-columns="2"] .session-history-previews img:nth-child(5) {
+        display: block;
+    }
+}
+
+@container session-history-card (width < 14rem) {
+    .session-history-previews img:nth-child(3) {
+        display: none;
+    }
+}
+
+@container session-history-card (width < 9.25rem) {
+    .session-history-previews img:nth-child(2) {
+        display: none;
+    }
+}
+
+#session-history-end {
+    height: 1px;
+    overflow-anchor: none;
+}
+
+#session-history-retry {
+    display: block;
+    margin: 1rem auto 0;
+    padding: 0.45rem 1rem;
+    border: 1px solid #bbb;
+    border-radius: 4px;
+    background: #f5f5f5;
+    color: #333;
+    font: inherit;
+    cursor: pointer;
+}
+
+#session-history-retry[hidden] {
+    display: none;
+}
+
 /* セッション画像一括保存モーダル */
 .session-export-modal-content {
     width: min(26rem, calc(100% - 2rem));

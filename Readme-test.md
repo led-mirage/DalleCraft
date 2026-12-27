@@ -7,8 +7,8 @@
 PowerShellでリポジトリのルートディレクトリを開き、仮想環境を作成して依存ライブラリをインストールします。
 
 ```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
@@ -27,7 +27,7 @@ python -m unittest discover -s tests -p "test_*.py" -v
 仮想環境を有効化せずに実行する場合は、仮想環境内のPythonを直接指定できます。
 
 ```powershell
-.\venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 すべて成功すると、最後に`OK`と表示されます。
@@ -222,7 +222,7 @@ python -m pip install -r requirements.txt
 仮想環境を有効化せず、Pythonを直接指定してテストを実行します。
 
 ```powershell
-.\venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 ### テストファイルが見つからない場合

@@ -1,4 +1,5 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -50,6 +51,41 @@ class ConfigServiceTest(unittest.TestCase):
         service.api_open_config("")
 
         self.assertEqual("", service.api_take_prompt_draft())
+
+    def test_remembers_session_history_columns_after_reloading_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text('{"system": {"window_width": 960}}', encoding="utf-8")
+            config = Config(path)
+            service = ConfigService(Mock(), config)
+            self.assertEqual(3, config.system["session_history_columns"])
+
+            with patch("services.config_service.CONFIG_FILE", path):
+                self.assertTrue(service.api_set_session_history_columns(2))
+                reloaded = Config(path)
+                self.assertEqual(2, reloaded.system["session_history_columns"])
+                self.assertEqual(960, reloaded.system["window_width"])
+                self.assertFalse(service.api_set_session_history_columns(4))
+                self.assertTrue(service.api_set_session_history_columns(3))
+
+            self.assertEqual(3, Config(path).system["session_history_columns"])
+
+    def test_keeps_the_saved_column_preference_when_saving_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text('{"system": {"session_history_columns": 2}}', encoding="utf-8")
+            config = Config(path)
+            service = ConfigService(Mock(), config)
+            before = path.read_bytes()
+
+            with (
+                patch("services.config_service.CONFIG_FILE", path),
+                patch("config.Path.replace", side_effect=PermissionError),
+            ):
+                self.assertFalse(service.api_set_session_history_columns(3))
+
+            self.assertEqual(2, config.system["session_history_columns"])
+            self.assertEqual(before, path.read_bytes())
 
     @patch.object(Config, "save")
     def test_saves_model_and_foundry_deployment_map(self, save):

@@ -5,6 +5,9 @@
 # ライセンスの詳細については、このプロジェクトのLICENSEファイルを参照してください。
 
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Lock
 
 from image_options import (
     DEFAULT_GIF_FRAME_COUNT,
@@ -37,6 +40,8 @@ class Config:
 
     DEFAULT_SIZE = "auto"
     DEFAULT_QUALITY = "auto"
+    DEFAULT_SESSION_HISTORY_COLUMNS = 3
+    SESSION_HISTORY_COLUMN_OPTIONS = (2, 3)
     DEFAULT_WELCOME_MESSAGE = "DalleCraft is a tool for generating images using GPT Image."
     LEGACY_WELCOME_MESSAGES = {
         "DalleCraft is a tool for generating images using DALL-E3.",
@@ -45,6 +50,7 @@ class Config:
     LEGACY_WELCOME_MESSAGE = "DalleCraft is a tool for generating images using DALL-E3."
 
     def __init__(self, config_path=None):
+        self._save_lock = Lock()
         self.version = None
         self.api_type = None
         self.openai = {
@@ -72,7 +78,8 @@ class Config:
             "window_width": None,
             "window_height": None,
             "welcome_title": None,
-            "welcome_message": None
+            "welcome_message": None,
+            "session_history_columns": self.DEFAULT_SESSION_HISTORY_COLUMNS,
         }
         if config_path:
             self.load(config_path)
@@ -189,19 +196,32 @@ class Config:
                 ),
             }
 
-            self.system["window_width"] = data.get("system", {}).get("window_width", 1024)
-            self.system["window_height"] = data.get("system", {}).get("window_height", 800)
-            self.system["welcome_title"] = data.get("system", {}).get("welcome_title", "Welcome")
-            welcome_message = data.get("system", {}).get("welcome_message", self.DEFAULT_WELCOME_MESSAGE)
+            system_data = data.get("system", {})
+            self.system["window_width"] = system_data.get("window_width", 1024)
+            self.system["window_height"] = system_data.get("window_height", 800)
+            self.system["welcome_title"] = system_data.get("welcome_title", "Welcome")
+            welcome_message = system_data.get("welcome_message", self.DEFAULT_WELCOME_MESSAGE)
             self.system["welcome_message"] = (
                 self.DEFAULT_WELCOME_MESSAGE
                 if welcome_message in self.LEGACY_WELCOME_MESSAGES
                 else welcome_message
             )
+            columns = system_data.get("session_history_columns")
+            self.system["session_history_columns"] = (
+                columns if self.is_session_history_column_count(columns) else self.DEFAULT_SESSION_HISTORY_COLUMNS
+            )
+
+    @classmethod
+    def is_session_history_column_count(cls, value) -> bool:
+        return type(value) is int and value in cls.SESSION_HISTORY_COLUMN_OPTIONS
 
     def save(self, config_path):
-        with open(config_path, "w", encoding="utf-8") as f:
-            json.dump(self.to_dict(), f, ensure_ascii=False, indent=4)
+        path = Path(config_path).resolve()
+        with self._save_lock, TemporaryDirectory(dir=path.parent, ignore_cleanup_errors=True) as directory:
+            temporary_path = Path(directory) / path.name
+            with temporary_path.open("w", encoding="utf-8") as f:
+                json.dump(self.to_dict(), f, ensure_ascii=False, indent=4)
+            temporary_path.replace(path)
 
     def to_dict(self):
         return {
